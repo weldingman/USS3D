@@ -1,0 +1,445 @@
+const http = require('node:http')
+const fs = require('node:fs')
+const {WebSocketServer} = require('ws')
+const routes = new Map([['/world.js','world.js'],['/','index.html'],['/game.js','game.js'],['/p5.js','node_modules/p5/lib/p5.min.js']])
+const server = http.createServer((req,res)=>{
+  const path = routes.get(req.url)
+  if(!path) return res.writeHead(404).end()
+  res.setHeader('Content-Type',path.endsWith('.js')?'application/javascript':'text/html; charset=utf-8')
+  fs.createReadStream(__dirname+'/'+path).pipe(res)
+})
+const wss = new WebSocketServer({server,maxPayload:256})
+const {grove,anchors,landingTime,fruitCenter,onPeel,pickBlock,joints,attach,crawl,nodes,ends,cells,shape,key,dirs,route,points}=require('./world')
+const players=new Map()
+const apples=grove.flatMap(()=>ends).map(()=>({gone:new Set(),reset:0,detached:0}))
+function appleAt(p,node){
+  const slot=ends.indexOf(node)
+  return slot<0?-1:p.tree*ends.length+slot
+}
+function leave(p,fall=false){
+  p.tree??=0
+  p.length??=3
+  if(fall||apples[p.body?.peel??p.apple]?.detached)p.node=0
+  p.apple=-1
+  p.falling=false
+  p.path=[]
+  p.progress=0
+  p.body=null
+  p.walk=0
+}
+function bite(p,pos){
+  const a=apples[p.apple]
+  if(a.gone.has(key(...pos)))return
+  p.pos=pos
+  a.gone.add(key(...pos))
+  p.score+=10
+  p.length++
+  traceTail(p)
+  if(!a.detached&&anchors.every(k=>a.gone.has(k))){
+    a.detached=Date.now()
+    for(const rider of players.values())if(rider.body?.peel===p.apple)rider.walk=0
+  }
+  if(a.gone.size===cells.length){
+    a.reset=Date.now()+15000
+    const finished=p.apple; for(const other of players.values())if(other.apple===finished||other.body?.peel===finished){
+      if(a.detached)toGround(other,finished)
+      else leave(other)
+    }
+  }
+}
+function enter(p){
+  const i=appleAt(p,p.node)
+  if(i<0||apples[i].reset||apples[i].detached)return
+  p.apple=i
+  const entry=cells.filter(k=>!apples[i].gone.has(k)).map(k=>k.split(",").map(Number)).sort(([x,y,z],[a,b,c])=>Math.abs(z)-Math.abs(c)||y-b||Math.abs(x)-Math.abs(a))[0]
+  p.pos=[entry[0],entry[1]-1,entry[2]]
+  p.falling=false
+  bite(p,entry)
+}
+function drop(p){
+  const [x,y,z]=p.pos
+  const next=[x,y+1,z]
+  if(y>=6){
+    if(apples[p.apple].detached)toGround(p,p.apple)
+    else leave(p,true)
+    return
+  }
+  if(shape.has(key(...next))&&!apples[p.apple].gone.has(key(...next))){
+    p.falling=false
+  }else{
+    p.pos=next
+  }
+}
+function land(p,i,offset=[0,-1,0]){
+  leave(p)
+  p.tree=Math.floor(i/ends.length)
+  p.node=ends[i%ends.length]
+  const x=fruitCenter(i).map((v,k)=>v+offset[k])
+  p.body=onPeel(i,x,[0,0,1])
+}
+function inFlight(i){
+  return !!apples[i]?.detached&&(Date.now()-apples[i].detached)<landingTime(i)*1000
+}
+function toGround(p,i){
+  const [x,,z]=fruitCenter(i)
+  const distance=Math.hypot(x,z)
+  const forward=[-x/distance,0,-z/distance]
+  leave(p,true)
+  const origin=grove[p.tree]
+  p.body={ground:true,x:[origin[0]+x+forward[0]*59,290,origin[2]+z+forward[2]*59],n:[0,-1,0],forward}
+}
+function dismount(p){
+  const [x,,z]=p.body.x
+  const length=Math.hypot(x,z)||1
+  const forward=[x/length,0,z/length],origin=grove[p.tree]
+  leave(p,true)
+  p.body={ground:true,x:[origin[0]+forward[0]*125,290,origin[2]+forward[2]*125],n:[0,-1,0],forward}
+}
+function groundStep(p){
+  const [f,r]=p.drive,[a,,b]=p.body.forward
+  const x=p.body.x[0]+2.25*(a*f-b*r),z=p.body.x[2]+2.25*(b*f+a*r)
+  for(const [tree,[ox,,oz]] of grove.entries()){
+    if(Math.hypot(x-ox,z-oz)<58){
+      p.tree=tree
+      p.body=attach([x-ox,248,z-oz],[0,-1,0])
+      p.walk=0
+      return true
+    }
+  }
+  for(let i=0;i<apples.length;i++){
+    if(!apples[i].detached||apples[i].reset||inFlight(i))continue
+    const [ox,,oz]=grove[Math.floor(i/ends.length)]
+    const [u,,v]=fruitCenter(i)
+    const dx=x-u-ox,dz=z-v-oz
+    if(Math.hypot(dx,dz)<44){
+      land(p,i,[dx,5,dz])
+      return true
+    }
+  }
+  const scale=Math.min(1,1050/Math.hypot(x-270,z-425))
+  p.body.x=[270+(x-270)*scale,290,425+(z-425)*scale]
+  return false
+}
+const scraps=new Map()
+let nextScrap=1
+function dropLinks(space,color,links){
+  if(!links.length)return
+  const id=nextScrap++
+  scraps.set(id,{id,space,color,links:links.map(v=>v.slice())})
+}
+// Sweep the head between snapshots. A ground step can cross several links.
+const lastHeads=new WeakMap()
+// Sweep both heads in relative coordinates so fast approaches cannot skip contact.
+function headContact(a,b){
+  const space=a.tailSpace
+  if(space!==b.tailSpace)return false
+  const inside=space.startsWith('inside'),skin=space.startsWith('skin')
+  const radius=inside?.44:skin?4.8:10
+  const maxStep=inside?1.5:skin?6:26
+  function start(p){
+    const prev=lastHeads.get(p)
+    if(prev?.space!==space||Math.hypot(...prev.to.map((v,i)=>v-p.tailHead[i]))>maxStep)return p.tailHead
+    return prev.to
+  }
+  const x=start(a),y=start(b)
+  const d=x.map((v,i)=>v-y[i])
+  const v=d.map((n,i)=>a.tailHead[i]-b.tailHead[i]-n)
+  const dot=(u,w)=>u.reduce((s,n,i)=>s+n*w[i],0)
+  const speed=dot(v,v)
+  if(!speed||dot(d,v)>=0)return false
+  const t=Math.max(0,Math.min(1,-dot(d,v)/speed))
+  return Math.hypot(...d.map((n,i)=>n+t*v[i]))<=radius
+}
+function resolveHeads(now){
+  const group=[...players.values()].filter(p=>!inFlight(p.body?.peel??p.apple))
+    .sort((a,b)=>b.length-a.length||a.id-b.id)
+  const blocked=new Set()
+  const lengths=group.map(p=>p.length)
+  for(const [i,winner] of group.entries()){
+    if(winner.safeUntil>now)continue
+    for(let j=i+1;j<group.length;j++){
+      const loser=group[j]
+      if(loser.safeUntil>now||!headContact(winner,loser))continue
+      blocked.add(winner)
+      blocked.add(loser)
+      if(lengths[i]===lengths[j])continue
+      const gain=loser.length
+      winner.length+=gain
+      winner.score+=10*gain
+      traceTail(winner)
+      winner.duel={won:true,other:loser.name,gain}
+      loser.duel={won:false,other:winner.name,gain}
+      leave(loser,true)
+      loser.score=0
+      loser.length=3
+      loser.last=0
+      loser.safeUntil=now+2000
+      delete loser.tailSpace
+      delete loser.look
+      delete loser.drive
+      delete loser.pos
+      traceTail(loser)
+    }
+  }
+  return blocked
+}
+function eatOnContact(p,blocked,now){
+  const before=lastHeads.get(p)
+  const space=p.tailSpace,to=p.tailHead
+  lastHeads.set(p,{space,to})
+  if(blocked.has(p)||p.safeUntil>now)return
+  if(!before||before.space!==space||inFlight(p.body?.peel??p.apple))return
+  const from=before.to,delta=to.map((v,k)=>v-from[k])
+  const distance=Math.hypot(...delta)
+  const inside=space.startsWith('inside'),skin=space.startsWith('skin')
+  if(distance<.001||distance>(inside?1.5:skin?6:26))return
+  const radius=inside?.4:skin?3.4:7.5
+  let hit=null
+  function scan(source,loose){
+    if(!loose&&(blocked.has(source)||source.safeUntil>now))return
+    if((loose?source.space:source.tailSpace)!==space)return
+    for(let i=source===p?2:0;i<source.links.length;i++){
+      const point=source.links[i]
+      const a=point[0]-from[0],b=point[1]-from[1],c=point[2]-from[2]
+      const along=(a*delta[0]+b*delta[1]+c*delta[2])/distance
+      if(along<0)continue
+      const t=Math.min(1,along/distance)
+      const gap=Math.hypot(a-t*delta[0],b-t*delta[1],c-t*delta[2])
+      if(gap>radius)continue
+      // Ignore the folded part of our own neck until it has uncoiled.
+      if(source===p&&Math.hypot(a,b,c)<=radius)continue
+      if(!hit||gap<hit.gap||gap===hit.gap&&along<hit.along)
+        hit={source,loose,i,gap,along}
+    }
+  }
+  for(const other of players.values())scan(other,false)
+  for(const piece of scraps.values())scan(piece,true)
+  if(!hit)return
+  const {source,loose,i}=hit
+  const color=loose?source.color:source.id
+  dropLinks(space,color,source.links.slice(i+1))
+  if(loose){
+    scraps.delete(source.id)
+    dropLinks(space,color,source.links.slice(0,i))
+  }else{
+    source.links=source.links.slice(0,i)
+    source.length=i
+  }
+  if(source!==p){
+    p.length++
+    p.links.push((p.links.at(-1)||to).slice())
+  }
+  p.score+=10
+}
+function command(p,s){
+  if(s==='look:off'){delete p.look;return}
+  if(s.startsWith('look:')){
+    const angles=s.slice(5).split(',').map(Number)
+    if(angles.length===2&&angles.every(Number.isFinite)&&
+       Math.abs(angles[0])<=Math.PI+.001&&Math.abs(angles[1])<=Math.PI/2+.001)
+      p.look=angles
+    return
+  }
+  if(s.startsWith('name:')){
+    const name=s.slice(5).normalize('NFC').replace(/[^\p{L}\p{M}\p{N} _-]/gu,'').trim().replace(/ +/g,' ')
+    p.name=Array.from(name).slice(0,16).join('')||'Uss '+(p.id+1)
+    return
+  }
+  if(inFlight(p.body?.peel??p.apple))return
+  if(s==='down'&&p.body?.limb===1&&p.body.along<.4){dismount(p);return}
+  const riding=p.body?.peel??p.apple
+  if((s==='ground'||s==='back')&&apples[riding]?.detached){
+    toGround(p,riding)
+    return
+  }
+  if(/^g[0-5]$/.test(s)&&p.apple<0){
+    const i=p.tree*ends.length+Number(s[1])
+    if(apples[i].detached&&!inFlight(i)&&!apples[i].reset)land(p,i)
+    return
+  }
+  if(s==='peel'&&p.apple>=0){
+    const offset=p.pos.map((v,j)=>v-(j===1?2.8:0))
+    land(p,p.apple,offset)
+    return
+  }
+  const skin=p.body?.peel
+  if(skin!==undefined&&s.startsWith('bite:')){
+    const [,k,ray]=s.split(':')
+    if(!shape.has(k)||!ray)return
+    const dir=ray.split(',').map(Number)
+    if(dir.length!==3||!dir.every(Number.isFinite)||Math.abs(Math.hypot(...dir)-1)>.01)return
+    const eye=p.body.x.map((v,j)=>v+16*p.body.n[j])
+    if(pickBlock(skin,eye,dir,apples[skin].gone)!==k)return
+    leave(p)
+    p.node=ends[skin%ends.length]
+    p.apple=skin
+    p.pos=k.split(',').map(Number)
+    bite(p,p.pos)
+    return
+  }
+  if(s==='back'){
+    const fromSkin=p.body?.peel!==undefined&&!apples[p.body.peel].detached
+    leave(p)
+    if(fromSkin){
+      const a=joints[p.node],b=joints[nodes[p.node][3]]
+      const d=b.map((v,i)=>v-a[i]),len=Math.hypot(...d)
+      p.body=attach(a.map((v,i)=>v+d[i]*.16-(i===1?10:0)),d.map(v=>v/len))
+    }
+    return
+  }
+  if(p.apple>=0){
+    if(p.falling||!/^d[0-5]$/.test(s)||Date.now()-p.last<75)return
+    p.last=Date.now()
+    const pos=p.pos.map((v,i)=>v+dirs[+s[1]][i])
+    if(!shape.has(key(...pos)))return
+    if(apples[p.apple].gone.has(key(...pos))){
+      p.pos=pos
+      p.falling=true
+    }else bite(p,pos)
+    return
+  }
+  if(s==='surface'){
+    if(!p.body){
+      const a=joints[p.node],b=joints[p.path[0]]||a
+      const x=a.map((v,i)=>v+(b[i]-v)*p.progress)
+      const axis=p.node>=4?joints[p.node].map((v,i)=>v-joints[nodes[p.node][3]][i]):[0,-1,0]
+      const len=Math.hypot(...axis)
+      p.body=attach([x[0],x[1]-(p.node===0?37:0),x[2]+38],axis.map(v=>v/len))
+      p.path=[]
+      p.progress=0
+    }
+    p.walk=0
+    return
+  }
+  if(s==='stop'||s==='resume'){p.walk=0;return}
+  if(p.body&&/^m-?\d{1,4},-?\d{1,4}$/.test(s)){
+    const [f,r]=s.slice(1).split(',').map(Number)
+    const len=Math.max(1000,Math.hypot(f,r))
+    p.drive=[f/len,r/len]
+    p.walk=Date.now()+260
+    return
+  }
+  if(p.body&&/^(n\d{1,2}|d[0-3])$/.test(s)){
+    p.body=null
+    p.walk=0
+  }
+  if(p.progress)return
+  let target
+  if(/^n\d{1,2}$/.test(s))target=Number(s.slice(1))
+  if(/^d[0-3]$/.test(s)){
+    const d=+s[1],parent=nodes[p.node][3]
+    if(ends.includes(p.node))target=d===1?p.node:parent
+    else if(p.node>=4)target=d===(nodes[p.node][0]>0?0:2)?p.node+1:parent
+    else if(d===3)target=Math.min(3,p.node+1)
+    else if(d===1)target=parent
+    else if(p.node)target=4+(p.node-1)*4+(d===0?2:0)
+  }
+  if(!nodes[target])return
+  p.path=route(p.node,target)
+  if(!p.path.length)enter(p)
+}
+wss.on('connection',ws=>{
+  const id=Array.from({length:8},(_,i)=>i).find(i=>!players.has(i))
+  if(id===undefined)return ws.close(4000)
+  const p={id,name:'Uss '+(id+1),node:0,score:0,last:0}
+  leave(p)
+  players.set(id,p)
+  ws.send(JSON.stringify({id}))
+  ws.on('close',()=>players.delete(id))
+  ws.on('message',data=>command(p,data.toString()))
+})
+// Tree and ground use orchard coordinates. Inside a fruit each link follows
+// the previous occupied cell. Keep a single authoritative path for late joins.
+function traceTail(p){
+  const skin=p.body?.peel
+  const space=p.apple>=0?'inside'+p.apple:skin!==undefined?'skin'+skin:'orchard'
+  const step=p.apple>=0?1:skin!==undefined?3:p.body?.ground?5:8
+  const a=joints[p.node],b=joints[p.path[0]]||a
+  const local=p.body?.x||a.map((v,i)=>v+(b[i]-v)*p.progress)
+  const head=p.apple>=0?p.pos:p.body?.ground?local:local.map((v,i)=>v+grove[p.tree][i])
+  const prior=p.tailHead
+  const distance=prior?Math.hypot(...head.map((v,i)=>v-prior[i])):Infinity
+  if(p.tailSpace!==space||distance>step*12){
+    p.tailSpace=space
+    p.tailHead=head.slice()
+    p.links=[]
+    // Only the starting body protrudes. Longer tails uncoil as the worm moves.
+    for(let i=1;i<=p.length;i++){
+      const n=p.apple>=0?-Math.min(i,3)*.22:Math.min(i,3)
+      p.links.push(head.map((v,j)=>v-(p.body?.forward?.[j]??(j===1?-1:0))*step*n))
+    }
+  }else if(p.apple>=0&&distance>0){
+    p.links.unshift(prior)
+    p.links.length=Math.min(p.length,p.links.length)
+    p.tailHead=head.slice()
+  }else if(distance>0){
+    const steps=Math.max(1,Math.ceil(distance/step))
+    for(let k=1;k<=steps;k++){
+      let lead=prior.map((v,j)=>v+(head[j]-v)*k/steps)
+      for(let i=0;i<p.length;i++){
+        const point=p.links[i]||p.links.at(-1)||prior
+        const delta=point.map((v,j)=>v-lead[j])
+        const d=Math.hypot(...delta)
+        if(d>step)lead=lead.map((v,j)=>v+delta[j]*step/d)
+        else lead=point
+        p.links[i]=lead
+      }
+    }
+    p.tailHead=head.slice()
+  }
+  while(p.links.length<p.length)p.links.push(p.links.at(-1)||head)
+}
+function tick(){
+  for(const [i,a] of apples.entries())if(a.reset&&Date.now()>=a.reset){
+    a.reset=0;a.detached=0;a.gone.clear()
+    for(const [id,piece] of scraps)if(piece.space==='inside'+i||piece.space==='skin'+i)scraps.delete(id)
+  }
+  for(const p of players.values()){
+    if(inFlight(p.body?.peel??p.apple))continue
+    if(p.falling){drop(p);continue}
+    if(p.body&&p.apple<0){
+      if(p.walk>Date.now()){
+        for(let i=0;i<6;i++){
+          if(p.body.ground){
+            if(groundStep(p))break
+            continue
+          }
+          const skin=p.body.peel!==undefined
+          const speed=skin?.52:1
+          p.body=crawl(p.body,p.drive[0]*speed,p.drive[1]*speed)
+          if(skin)continue
+          const {limb,along}=p.body
+          if(limb===1&&along<.045){dismount(p);break}
+          p.node=along>.5?limb:nodes[limb][3]
+          if(ends.includes(limb)&&along>.975&&!apples[appleAt(p,limb)].reset&&!apples[appleAt(p,limb)].detached){
+            land(p,appleAt(p,limb))
+            break
+          }
+        }
+      }
+      continue
+    }
+    if(!p.path.length)continue
+    const [x,y]=points[p.node], [u,v]=points[p.path[0]]
+    p.progress+=24/Math.hypot(x-u,y-v)
+    if(p.progress>=1){
+      p.node=p.path.shift()
+      p.progress=0
+      if(!p.path.length){p.walk=0;enter(p)}
+    }
+  }
+  for(const p of players.values())traceTail(p)
+  const now=Date.now(),blocked=resolveHeads(now)
+  for(const p of players.values())eatOnContact(p,blocked,now)
+  const snapshots=[...players.values()].map(({tailSpace,tailHead,links,...p})=>({
+    ...p,trail:links.slice(0,5),links:links.map(v=>v.map(x=>Math.round(x*100)/100))
+  }))
+  for(const p of players.values())delete p.duel
+  const msg=JSON.stringify({scraps:[...scraps.values()],players:snapshots,ages:apples.map(a=>a.detached?(Date.now()-a.detached)/1000:null),gone:apples.map(a=>[...a.gone])})
+  for(const ws of wss.clients)if(ws.readyState===1&&ws.bufferedAmount<65536)ws.send(msg)
+}
+if(require.main===module){
+  server.listen(process.env.PORT||3000,()=>console.log('Port',server.address().port))
+  setInterval(tick,90)
+}
+module.exports={command,tick,players,leave,land,apples,scraps}

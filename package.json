@@ -1,0 +1,1 @@
+{"name":"snake3d","private":true,"scripts":{"start":"node server.js","test":"node --test"},"dependencies":{"p5":"^1.11.13","ws":"^8.23.4"}}

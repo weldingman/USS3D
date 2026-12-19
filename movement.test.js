@@ -1,0 +1,249 @@
+const test=require('node:test')
+const assert=require('node:assert/strict')
+const {command,tick,leave,players}=require('./server')
+const {attach,crawl,bark,joints}=require('./world')
+function check(body){
+  assert.ok(Math.abs(bark(body.x).distance)<.02)
+  assert.ok(Math.abs(Math.hypot(...body.forward)-1)<.001)
+}
+test('walk around trunk, stop, change direction and preserve position',()=>{
+  const p={node:0}
+  leave(p);players.set(0,p)
+  command(p,'surface')
+  const start=p.body.x
+  for(let i=0;i<18;i++){
+    command(p,'m0,1000');tick();check(p.body)
+  }
+  assert.ok(p.body.x[2]<-15)
+  const back=p.body.x
+  command(p,'stop');tick()
+  assert.deepEqual(p.body.x,back)
+  command(p,'m1000,0');tick()
+  assert.ok(p.body.x[1]<back[1])
+  assert.notDeepEqual(p.body.x,start)
+  players.clear()
+})
+test('circle a branch and crawl along its underside',()=>{
+  const mid=joints[4].map((x,i)=>(x+joints[5][i])/2)
+  let body=attach([mid[0],mid[1]-10,mid[2]],[-1,0,0])
+  for(let j=0;j<29;j++){body=crawl(body,0,1);check(body)}
+  assert.ok(body.x[1]>mid[1])
+  const under=body.x
+  for(let j=0;j<20;j++){body=crawl(body,1,0);check(body)}
+  assert.ok(body.x[0]<under[0]-10)
+})
+test('apple skin movement leaves fruit intact until an exposed cube is chosen',()=>{
+  const {land,apples}=require('./server')
+  const {pickBlock}=require('./world')
+  const p={node:5,score:0}
+  players.set(1,p)
+  land(p,0)
+  const target=()=>{
+    const dir=p.body.n.map(v=>-v)
+    const eye=p.body.x.map((v,i)=>v-dir[i]*16)
+    return pickBlock(0,eye,dir,apples[0].gone)
+  }
+  const first=target()
+  for(let i=0;i<20;i++){command(p,'m1000,0');tick()}
+  command(p,'stop')
+  assert.equal(p.score,0)
+  assert.equal(apples[0].gone.size,0)
+  const k=target()
+  assert.ok(k&&k!==first)
+  const ray=p.body.n.map(v=>-v).join(',')
+  command(p,'bite:'+first+':'+ray)
+  assert.equal(p.score,0)
+  command(p,'bite:'+k+':'+ray)
+  assert.equal(p.score,10)
+  assert.equal(p.pos.join(','),k)
+  command(p,'peel')
+  assert.equal(p.body.peel,0)
+  assert.equal(apples[0].gone.size,1)
+  command(p,'back')
+  assert.equal(p.body.peel,undefined)
+  players.clear()
+})
+test('last stem support drops fruit with both riders, then eating resumes',()=>{
+  const {apples,land}=require('./server')
+  const p={node:7,score:0,last:0},q={node:7,score:0}
+  leave(p);land(q,1);players.set(0,p);players.set(1,q)
+  command(p,'n7')
+  assert.deepEqual(p.pos,[-1,0,0])
+  for(const d of [1,0,0]){p.last=0;command(p,'d'+d)}
+  assert.equal(apples[1].detached,0)
+  p.last=0;command(p,'d3')
+  assert.ok(apples[1].detached)
+  command(q,'back');tick()
+  assert.equal(q.body.peel,1)
+  assert.equal(p.apple,1)
+  apples[1].detached-=3000
+  p.last=0;command(p,'d0')
+  assert.equal(p.score,60)
+  command(p,'back')
+  assert.equal(p.node,0)
+  command(p,'g1')
+  assert.equal(p.body.peel,1)
+  players.clear()
+})
+test('walk from fallen apple to another apple and climb the trunk',()=>{
+  const {land,apples}=require('./server')
+  const {fruitCenter}=require('./world')
+  const p={score:0}
+  players.set(0,p)
+  for(const i of [0,4])apples[i].detached=Date.now()-4000
+  land(p,0)
+  command(p,'ground')
+  assert.ok(p.body.ground)
+  const [x,,z]=p.body.x,[a,,b]=p.body.forward
+  const [u,,v]=fruitCenter(4)
+  const angle=Math.atan2(-b*(u-x)+a*(v-z),a*(u-x)+b*(v-z))
+  for(let i=0;i<60&&p.body.ground;i++){
+    command(p,'m'+Math.round(1000*Math.cos(angle))+','+Math.round(1000*Math.sin(angle)))
+    tick()
+  }
+  assert.equal(p.body.peel,4)
+  command(p,'ground')
+  for(let i=0;i<60&&p.body.ground;i++){command(p,'m1000,0');tick()}
+  assert.equal(p.body.limb,1)
+  const initial=p.body.x[1]
+  command(p,'m1000,0');tick()
+  assert.ok(p.body.x[1]<initial)
+  players.clear()
+})
+test('walk from the first trunk to the second and eat an independent apple',()=>{
+  const {apples}=require('./server')
+  const p={node:0,score:0}
+  leave(p);players.set(0,p)
+  command(p,'surface')
+  command(p,'down')
+  assert.ok(p.body.ground)
+  for(let i=0;i<80&&p.body.ground;i++){command(p,'m1000,0');tick()}
+  assert.equal(p.tree,1)
+  assert.equal(p.body.limb,1)
+  const before=apples[0].gone.size
+  command(p,'n5')
+  for(let i=0;i<40;i++)tick()
+  assert.equal(p.apple,6)
+  assert.equal(apples[6].gone.size,1)
+  assert.equal(apples[0].gone.size,before)
+  players.clear()
+})
+test('player names support Estonian letters, length limits and fallback',()=>{
+  const p={id:2}
+  command(p,'name:  Õuna   Ülo! ')
+  assert.equal(p.name,'Õuna Ülo')
+  command(p,'name:1234567890123456789')
+  assert.equal(p.name.length,16)
+  command(p,'name:<>')
+  assert.equal(p.name,'Uss 3')
+})
+test('each fresh cube adds a link, empty cells and leaving do not',()=>{
+  const p={id:0,node:9,last:0,score:0}
+  leave(p);players.set(0,p);tick()
+  assert.equal(p.links.length,3)
+  command(p,'n9')
+  assert.equal(p.length,4)
+  for(let i=0;i<5;i++){
+    p.last=0;command(p,'d1');tick()
+    assert.equal(p.links.length,5+i)
+  }
+  p.last=0;command(p,'d3');tick()
+  assert.equal(p.length,9)
+  command(p,'back');tick()
+  assert.equal(p.links.length,9)
+  assert.equal(p.score,60)
+  players.clear()
+})
+test('turning the head while stationary leaves the body in place',()=>{
+  const p={node:0}
+  leave(p);command(p,'surface')
+  const before=JSON.stringify(p.body)
+  command(p,'look:1.5708,-0.5')
+  assert.deepEqual(p.look,[1.5708,-.5])
+  command(p,'look:NaN,2')
+  assert.deepEqual(p.look,[1.5708,-.5])
+  assert.equal(JSON.stringify(p.body),before)
+  assert.equal(p.walk,0)
+  command(p,'look:off')
+  assert.equal(p.look,undefined)
+})
+
+function groundPlayer(id,x,z,forward){
+  const p={id,node:0,score:0}
+  leave(p)
+  p.body={ground:true,x:[x,290,z],n:[0,-1,0],forward}
+  players.set(id,p)
+  return p
+}
+test('head contact cuts a rival, grows the eater and leaves stationary food',()=>{
+  const {scraps}=require('./server')
+  const eater=groundPlayer(0,200,200,[1,0,0])
+  const rival=groundPlayer(1,216,210,[0,0,1])
+  tick()
+  command(eater,'m1000,0')
+  tick()
+  assert.equal(eater.length,4)
+  assert.equal(eater.links.length,4)
+  assert.equal(eater.score,10)
+  assert.equal(rival.length,1)
+  assert.equal(scraps.size,1)
+  const tip=[...scraps.values()][0].links[0]
+  assert.deepEqual(tip,[216,290,195])
+  command(eater,'stop')
+  tick()
+  assert.equal(eater.length,4)
+  const collector=groundPlayer(2,221,177,[0,0,1])
+  tick()
+  command(collector,'m1000,0')
+  tick()
+  assert.equal(collector.length,4)
+  assert.equal(collector.score,10)
+  assert.equal(scraps.size,0)
+  players.clear()
+})
+test('self contact cuts but does not award growth, and cannot be triggered remotely',()=>{
+  const {scraps}=require('./server')
+  const p=groundPlayer(0,200,200,[1,0,0])
+  tick()
+  command(p,'link:live:0:1:190,290,200')
+  assert.equal(p.length,3)
+  command(p,'m-1000,0')
+  tick()
+  assert.equal(p.score,10)
+  assert.equal(p.length,2)
+  assert.equal(p.links.length,2)
+  players.clear();scraps.clear()
+})
+test('a head-on pass transfers the entire tail and resets the shorter worm',()=>{
+  const {scraps}=require('./server')
+  const small=groundPlayer(1,225,200,[-1,0,0])
+  const big=groundPlayer(0,200,200,[1,0,0])
+  small.name='Juss';small.score=90
+  big.length=7;big.score=40
+  tick()
+  command(small,'m1000,0');command(big,'m1000,0');tick()
+  assert.equal(big.length,10)
+  assert.equal(big.links.length,10)
+  assert.equal(big.score,70)
+  assert.equal(small.length,3)
+  assert.equal(small.links.length,3)
+  assert.equal(small.score,0)
+  assert.equal(small.name,'Juss')
+  assert.equal(small.node,0)
+  assert.equal(small.body,null)
+  assert.ok(small.safeUntil>Date.now())
+  assert.equal(scraps.size,0)
+  tick()
+  assert.equal(big.length,10)
+  players.clear()
+})
+test('equal heads pass without cutting each other',()=>{
+  const a=groundPlayer(0,200,200,[1,0,0])
+  const b=groundPlayer(1,220,200,[-1,0,0])
+  tick()
+  command(a,'m1000,0');command(b,'m1000,0');tick();tick()
+  assert.equal(a.length,3)
+  assert.equal(b.length,3)
+  assert.equal(a.score+b.score,0)
+  players.clear()
+})

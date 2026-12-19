@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="et">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Õunauss 3D</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#f5f7ff;background:radial-gradient(ellipse at 50% 43%,#192549,#090d1d 68%);font:16px Arial,sans-serif;overflow:hidden}
+main{width:min(1100px,94vw);margin:auto;height:100dvh;display:flex;flex-direction:column}
+header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{height:11%;border-bottom:1px solid #ffffff20}
+h1{font:italic 1000 clamp(22px,4vw,36px) Arial;letter-spacing:-1.6px;margin:0}em{color:#56ffbd}
+small,#status,footer,#rank{font:bold 12px monospace;letter-spacing:1px;color:#aab8d6}
+#status{color:#56ffbd}#arena{flex:1;min-height:0;touch-action:none}
+canvas{display:block}
+.row{padding-top:2vh;flex-wrap:wrap}strong{font: bold 25px monospace}#rank{display:flex;gap:14px;flex-wrap:wrap}
+section{text-align:center;height:90px}button{border:0;border-radius:10px;background:#56ffbd;color:#07192a;box-shadow:0 4px #20977f,0 0 32px #56ffbd26;padding:8px 16px;cursor:pointer;font:bold 14px Arial;letter-spacing:1px}button:hover{background:#96ffd9}button:disabled{opacity:.5}
+#hint{margin:12px 0;color:#bdc9e6;font-size:14px}footer{height:9%;border-top:1px solid #ffffff20}kbd{padding:5px;border:1px solid #526080;border-radius:5px;color:white}
+@media(max-width:600px){footer,#status,#rank{font-size:10px}footer{letter-spacing:0}section{height:110px}}
+button{margin:2px 3px;padding:8px 12px}#view,#reset{background:#263957;color:white;box-shadow:0 3px #162440}#arena.drag{cursor:grab}#arena.drag:active{cursor:grabbing}@media(max-width:550px){button{padding:7px;font-size:12px;margin:2px}#hint{font-size:12px}}
+#nickname{width:135px;color:#edfff8;background:#111e35;border:1px solid #38526a;border-radius:8px;padding:8px 10px;font:600 14px Arial;outline-color:#56ffbd}label{color:#abc0d5;font:12px monospace}#rank{max-width:78%}
+@media(max-width:620px){label span{display:none}#nickname{width:94px}header{gap:4px}#status{max-width:85px}#rank{max-width:100%}}
+#arena{position:relative}#duel{position:absolute;top:7%;left:50%;transform:translateX(-50%);width:max-content;max-width:95%;padding:12px 20px;background:#071528ef;border:1px solid #55ffb9;border-radius:12px;color:#edfff8;text-align:center;pointer-events:none;z-index:2}
+</style>
+<main>
+<header><h1>ÕUNAUSS <em>3D</em></h1><label><span>MÄNGIJA </span><input id="nickname" aria-label="Mängija nimi" placeholder="Sinu nimi" maxlength="16" autocomplete="off"></label><span id="status">Ühendan…</span></header>
+<div class="row"><div><small>PUNKTID </small><strong id="score">000</strong></div><div id="rank"></div></div>
+<div id="arena"><div id="duel" role="status" hidden></div></div>
+<section><button id="fpv">B · FPV</button><button hidden id="mouseMode">Hiir · lohista</button><button id="eat" hidden>Tühik · hammusta</button><button id="skin" hidden>Koorele</button><button id="back" hidden>↩ Puule</button><button id="near" hidden>Q −</button><button id="far" hidden>E +</button><button id="view" hidden>Vaade · 3D</button><button id="reset">↺</button><div id="hint">Vali õun ja uss ronib selleni mööda oksi.</div></section>
+<footer><span>WASD / nooled · liigu</span><span id="mode">ÕUNAPUU</span><span>◆ +10 PUNKTI</span></footer>
+</main>
+<script src="/p5.js"></script><script src="/world.js"></script><script src="/game.js"></script>
+</html>

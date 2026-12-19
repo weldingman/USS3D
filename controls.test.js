@@ -1,0 +1,51 @@
+const test=require('node:test')
+const assert=require('node:assert/strict')
+const vm=require('node:vm')
+const fs=require('node:fs')
+const {command,players,leave,tick}=require('./server')
+
+test('held W keeps moving without animation frames and release stops immediately',()=>{
+  const p={node:0,score:0}
+  leave(p);players.set(0,p)
+  command(p,'surface');command(p,'down')
+  const listeners={}
+  const listen=(name,fn)=>{listeners[name]=fn}
+  let pulse,period
+  const context=vm.createContext({
+    World:require('./world'),window:{addEventListener:listen},
+    document:{createElement:()=>({style:{}}),getElementById:()=>({replaceChildren(){},style:{},classList:{add(){}}}),addEventListener:listen},
+    performance,
+    location:{protocol:'http:',host:'localhost'},
+    WebSocket:class{readyState=1;send(s){command(p,s)}},
+    setInterval(fn,ms){pulse=fn;period=ms},
+    millis:()=>0,cos:Math.cos,sin:Math.sin,player:p
+  })
+  vm.runInContext(fs.readFileSync(__dirname+'/game.js','utf8'),context)
+  vm.runInContext('fpv=true;me=player',context)
+  listeners.keydown({code:'KeyW',preventDefault(){}})
+  let position=p.body.x
+  assert.ok(period<90)
+  for(let i=0;i<35;i++){
+    p.walk=0 // simulate expiry before the next input pulse
+    pulse()
+    tick()
+    assert.ok(Math.hypot(...p.body.x.map((v,j)=>v-position[j]))>13)
+    position=p.body.x
+  }
+  // Deliver real state transitions without repeating the keydown event.
+  vm.runInContext('me=JSON.parse(JSON.stringify(player));id=0',context)
+  for(let i=0;i<45;i++){
+    pulse()
+    tick()
+    context.packet=JSON.stringify({players:[{...p,id:0}],ages:Array(18).fill(null),gone:[]})
+    vm.runInContext('ws.onmessage({data:packet})',context)
+  }
+  assert.equal(p.tree,1)
+  assert.ok(p.body.x[1]<115,'held W should carry the worm beyond the lowest branches')
+  position=p.body.x
+  listeners.keyup({code:'KeyW'})
+  pulse()
+  tick()
+  assert.deepEqual(p.body.x,position)
+  players.clear()
+})

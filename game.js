@@ -1,0 +1,1067 @@
+const el=id=>document.getElementById(id),arena=el('arena')
+const {grove,nodes,ends,points,cells,shape,key,dirs}=World
+const colors=['#55ffb9','#58caff','#ffd45e','#c899ff','#ff8eb6','#a7ff53','#ff9845','#ffffff']
+let ws,id,me,state,unit,origin,cell
+function send(s){if(ws?.readyState===1)ws.send(s)}
+const nickname=el('nickname')
+try{nickname.value=localStorage.getItem('wormName')||''}catch{}
+nickname.oninput=()=>{
+  send('name:'+nickname.value)
+  try{localStorage.setItem('wormName',nickname.value)}catch{}
+}
+nickname.onkeydown=e=>{
+  e.stopPropagation()
+  if(e.code==='Enter'||e.code==='Escape')nickname.blur()
+}
+nickname.onfocus=()=>stopWalking()
+const tailLength=p=>p.length??(3+p.score/10)
+const playerName=p=>p.name||'Uss '+(p.id+1)
+function connect(){
+  ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host)
+  ws.onmessage=e=>{
+    const data=JSON.parse(e.data)
+    if('id' in data){
+      id=data.id
+      lastLook=''
+      nickname.placeholder='Uss '+(id+1)
+      if(nickname.value)send('name:'+nickname.value)
+      return
+    }
+    state=data
+    state.received=performance.now()
+    state.ages??=ends.map(()=>null)
+    const fromTrunk=me?.body?.limb===1
+    const wasGround=!!me?.body?.ground
+    const approach=fpv&&wasGround?{eye:add3(cameraLocation(state.received),[0,-28,0]),axes:surfaceAxes()}:null
+    const oldSkin=me?.body?.peel
+    const previous=me?.apple
+    me=state.players.find(p=>p.id===id)
+    if(me.duel){
+      const {won,other,gain}=me.duel
+      const notice=el('duel')
+      notice.textContent=won?'Võitsid! '+other+' kaotas sulle '+gain+' lüli.':'Kaotasid mängijale '+other+'. Alustad uuesti 3 lüliga. Kaitse 2 s.'
+      notice.hidden=false
+      clearTimeout(notice.timer)
+      notice.timer=setTimeout(()=>notice.hidden=true,2800)
+      if(!won){
+        stopWalking()
+        drag=motion=climbBlend=targetBlock=null
+        lastLook=''
+        if(fpv)aimForward()
+      }
+    }
+    trackTails()
+    const changedGround=wasGround!==!!me.body?.ground
+    const inside=me.apple>=0,skin=me.body?.peel!==undefined
+    if(changedGround||oldSkin!==me.body?.peel){motion=null;targetBlock=null}
+    if(fpv){
+      updateMotion(previous)
+      if(approach&&me.body?.limb===1){
+        // Ground coordinates are global, climbing coordinates are tree-local.
+        climbBlend={start:state.received,eye:delta3(approach.eye,grove[me.tree]),axes:approach.axes}
+        lookYaw=0
+        lookPitch=.22
+        if(pressed.has('KeyW')||pressed.has('ArrowUp'))stepFPV(0)
+        else stopWalking()
+      }else if(changedGround||previous!==me.apple||oldSkin!==me.body?.peel){
+        climbBlend=null
+        stopWalking()
+        aimForward()
+        if(fromTrunk&&me.body?.ground){lookYaw=0;lookPitch=-.16}
+      }
+    }
+    arena.classList.add('drag')
+    el('status').textContent='● ÜHENDATUD · '+state.players.length+'/8'
+    el('score').textContent=String(me.score).padStart(3,'0')
+    el('score').style.color=colors[id]
+    const rank=el('rank')
+    const summary=state.players.map(p=>p.id+':'+playerName(p)+':'+p.score).join('|')
+    if(rank.lastSummary!==summary){
+      rank.lastSummary=summary
+      rank.replaceChildren(...state.players.map(p=>{
+        const item=document.createElement('span')
+        item.style.color=colors[p.id]
+        item.textContent='■ '+playerName(p)+(p.id===id?' (sina)':'')+' '+p.score+' · '+tailLength(p)+' lüli'
+        return item
+      }))
+    }
+    for(const name of ['near','far','back','view'])el(name).hidden=!inside||(fpv&&name!=='back')
+    el('skin').hidden=!inside
+    el('eat').hidden=!(fpv&&skin)
+    if(skin)el('back').hidden=false
+    el('hint').textContent=skin?(fpv?'WASD · roni koorel  /  Sihi kuubikut ja vajuta tühikut  /  R · vaata alla':'B · naase õunakoorele'):fpv?(me.falling?'Kukud…':(freeMouse?'Liiguta hiirt':'Lohista vaatamiseks')+' · WASD liigub · M vahetab hiirerežiimi'):inside?(me.falling?'Kukud…':'Lohista õuna pööramiseks · Q/E liigub sügavuti · V vahetab vaadet'):(me.path.length?'Ronid mööda oksi…':'Lohista puu pööramiseks · Klõpsa oksal või õunal · R taastab eestvaate')
+    const i=riding(me)
+    if(i>=0&&state.ages[i]!==null){
+      if(flying(i)){stopWalking();el('hint').textContent='Vars murdus! Õun kukub koos ussiga…'}
+      el('back').textContent=fpv?'E · Maapinnale':'Maapinnale'
+      if(fpv&&!flying(i))el('hint').textContent+=' · E väljub maapinnale'
+    }else el('back').textContent='↩ Puule'
+    el('mode').textContent=skin?'ÕUNAKOOR · ALLES '+(cells.length-state.gone[me.body.peel].length):inside?'KIHT '+(me.pos[2]+3)+'/5 · ALLES '+(cells.length-state.gone[me.apple].length):'ÕUNAPUU'
+    if(i<0)el('mode').textContent='ÕUNAPUU '+(me.tree+1)+' / '+grove.length
+    if(fpv&&me.body?.limb===1&&me.body.along<.4){
+      el('back').hidden=false
+      el('back').textContent='E · Maapinnale'
+      el('hint').textContent='E · mine maapinnale  /  W · roni üles'
+    }
+    if(me.body?.ground){
+      el('mode').textContent='MAAPIND'
+      el('hint').textContent=fpv?'WASD · liigu õuna või tüve vastu, et ronida · R suunab vaate puule':'B · liigu maapinnal ussi vaates'
+    }
+    if(i>=0)el('mode').textContent+=(state.ages[i]===null?' · KINNITUS '+World.anchors.filter(k=>!state.gone[i].includes(k)).length+'/3':flying(i)?' · KUKUB':' · MAAS')
+    if(fpv&&i<0)el('hint').textContent+=' · Saba söömiseks puuduta seda peaga'
+  }
+  ws.onclose=e=>{
+    stopWalking()
+    el('status').textContent=e.code===4000?'Puu täis':'Ühendan…'
+    setTimeout(connect,2000)
+  }
+}
+connect()
+el('near').onclick=()=>send('d4')
+el('far').onclick=()=>send('d5')
+let targetBlock=null
+function exitFruit(){
+  if(me.body?.limb===1){send('down');return}
+  const i=riding(me)
+  if(i>=0&&state.ages[i]!==null){
+    if(flying(i))return
+    if(!fpv)el('fpv').click()
+    send('ground')
+  }else send('back')
+}
+el('back').onclick=exitFruit
+el('skin').onclick=()=>{
+  if(!fpv)el('fpv').click()
+  send('peel')
+}
+el('eat').onclick=()=>{
+  if(!targetBlock||me?.body?.peel===undefined)return
+  stopWalking()
+  send('bite:'+targetBlock.k+':'+targetBlock.dir.join(','))
+}
+window.addEventListener('keydown',e=>{
+  if(e.code==='KeyB'&&!e.repeat){el('fpv').click();return}
+  if(fpv&&me&&e.code==='KeyE'&&(me.body?.limb===1||riding(me)>=0&&state.ages[riding(me)]!==null)){
+    if(!e.repeat)exitFruit()
+    return
+  }
+  if(fpv&&me){
+    if(e.code==='Space'){
+      e.preventDefault()
+      if(!e.repeat&&me.body?.peel!==undefined)el('eat').click()
+      return
+    }
+    if(e.code==='KeyP'&&!e.repeat){
+      if(me.apple>=0)send('peel')
+      else if(me.body?.peel!==undefined)send('back')
+    }
+    if(e.code==='KeyM'&&!e.repeat)el('mouseMode').click()
+    if(e.code==='KeyR')aimForward()
+    if(e.code==='Escape')el('fpv').click()
+    const keys=['KeyW','ArrowUp','KeyS','ArrowDown','KeyA','ArrowLeft','KeyD','ArrowRight']
+    const index=keys.indexOf(e.code)
+    if(index>=0){
+      e.preventDefault()
+      if(!e.repeat){pressed.add(e.code);held=e.code;stepFPV(index>>1)}
+    }
+    return
+  }
+  const d=['ArrowRight','ArrowDown','ArrowLeft','ArrowUp','KeyQ','KeyE','KeyD','KeyS','KeyA','KeyW'].indexOf(e.code)
+  if(d>=0){e.preventDefault();send('d'+(d>=6?d-6:d))}
+  if(e.code==='KeyV'&&!e.repeat)el('view').click()
+  if(e.code==='KeyR')resetView()
+  if(e.code==='Escape')send('back')
+})
+function setup(){
+  createCanvas(arena.clientWidth,arena.clientHeight).parent(arena)
+  pixelDensity(1)
+  frameRate(fpv?60:25)
+  new ResizeObserver(()=>resizeCanvas(arena.clientWidth,arena.clientHeight)).observe(arena)
+}
+let treeYaw=-.16,treePitch=-.12,targets=[]
+let yaw=-.48,pitch=.29,drag=null,mode=0
+function resetView(){
+  if(fpv)return aimForward()
+  if(me?.apple<0){treeYaw=0;treePitch=0}
+  else {yaw=0;pitch=0}
+}
+el('reset').onclick=resetView
+el('reset').title='Eestvaade (R)'
+el('view').onclick=()=>{
+  mode=(mode+1)%3
+  el('view').textContent='Vaade · '+['3D','Röntgen','Kiht'][mode]
+}
+arena.onpointerdown=e=>{
+  if(!me||!origin||drag||fpv&&freeMouse&&e.pointerType==="mouse")return
+  const tree=me.apple<0
+  drag={lookYaw,lookPitch,x:e.clientX,y:e.clientY,yaw:tree?treeYaw:yaw,pitch:tree?treePitch:pitch,id:e.pointerId,tree}
+  arena.setPointerCapture(e.pointerId)
+}
+arena.onpointermove=e=>{
+  if(!drag||drag.id!==e.pointerId)return
+  const dx=e.clientX-drag.x,dy=e.clientY-drag.y
+  if(!drag.moved&&Math.hypot(dx,dy)<5)return
+  drag.moved=true
+  if(fpv){
+    lookYaw=drag.lookYaw+dx*.012
+    lookPitch=constrain(drag.lookPitch+dy*.012,-HALF_PI,HALF_PI)
+  }else if(drag.tree){
+    treeYaw=drag.yaw+dx*.009
+    treePitch=drag.pitch-dy*.009
+  }else{
+    yaw=drag.yaw+dx*.012
+    pitch=drag.pitch-dy*.012
+  }
+}
+arena.onpointerup=e=>{
+  if(!drag||drag.id!==e.pointerId)return
+  if(!fpv&&!drag.moved&&drag.tree&&me.apple<0){
+    const rect=arena.getBoundingClientRect()
+    const x=(e.clientX-rect.left-origin[0])/unit,y=(e.clientY-rect.top-origin[1])/unit
+    const hit=targets.find(t=>Math.hypot(t.x-x,t.y-y)<t.r)
+    if(hit)send(hit.ground?'g'+ends.indexOf(hit.id):'n'+hit.id)
+  }
+  drag=null
+}
+arena.onlostpointercapture=()=>drag=null
+function worm(x,y,r,c){
+  noStroke();fill('#09233a');circle(x,y,r*2.35)
+  fill(c);circle(x,y,r*2)
+  for(const a of [-.38,.38]){
+    fill('white');circle(x+r*a,y-r*.2,r*.66)
+    fill('#132339');circle(x+r*a+r*.05,y-r*.19,r*.36)
+  }
+  stroke('#17323b');strokeWeight(r*.12);noFill();arc(x,y+r*.24,r*.66,r*.48,0,PI)
+}
+// Display the server's branch graph in three dimensions. Each pair of
+// limbs fans out at a different angle around the trunk.
+const {joints,radii}=World
+const mix3=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t)
+const add3=(a,b)=>a.map((v,i)=>v+b[i])
+const cross3=([a,b,c],[d,e,f])=>[b*f-c*e,c*d-a*f,a*e-b*d]
+const norm3=v=>v.map(n=>n/Math.hypot(...v))
+const treeMesh=[],distantMesh=[]
+function branch(a,b,r,s){
+  const axis=norm3(b.map((v,i)=>v-a[i]))
+  const u=norm3(cross3(axis,Math.abs(axis[2])>.94?[1,0,0]:[0,0,1]))
+  const v=cross3(axis,u)
+  const ring=(p,r)=>Array.from({length:12},(_,i)=>{
+    const t=i*Math.PI/6
+    return p.map((c,j)=>c+r*(u[j]*Math.cos(t)+v[j]*Math.sin(t)))
+  })
+  let prev=ring(a,r)
+  const first=prev
+  for(let k=1;k<=6;k++){
+    const next=ring(mix3(a,b,k/6),r+(s-r)*k/6)
+    for(let i=0;i<12;i++){
+      const j=(i+1)%12
+      treeMesh.push({poly:[prev[i],prev[j],next[j],next[i]],wood:i%3})
+    }
+    prev=next
+  }
+  treeMesh.push({poly:prev,wood:1})
+  // Distant wood only needs one tapered span with six sides.
+  for(let i=0;i<12;i+=2){
+    const j=(i+2)%12
+    distantMesh.push({poly:[first[i],first[j],prev[j],prev[i]],wood:i%3})
+  }
+  distantMesh.push({poly:prev,wood:1})
+}
+function makeTree(){
+  randomSeed(77)
+  for(let i=1;i<joints.length;i++){
+    const a=joints[nodes[i][3]],b=joints[i]
+    const [r,s]=radii(i)
+    branch(a,b,r,s)
+    if(i<3)continue
+    for(let j=0;j<7;j++){
+      const t=j*TWO_PI/7+random(-.3,.3)
+      const tip=add3(b,[cos(t)*random(38,77),-random(18,60),sin(t)*random(38,77)])
+      const mid=mix3(b,tip,.45)
+      treeMesh.push({poly:[b,tip],twig:true})
+      for(let k=0;k<6;k++){
+        const c=mix3(mid,tip,k/5),a=t+(k%2?1:-1)*random(.7,1.4)
+        const d=[cos(a)*34,random(-30,9),sin(a)*34],w=[-sin(a)*13,random(-9,9),cos(a)*13]
+        const end=add3(c,d),m=mix3(c,end,.5)
+        treeMesh.push({poly:[c,add3(m,w),end,m.map((x,i)=>x-w[i])],
+          leaf:random(['#126054','#10816a','#369556','#60b355','#218253','#1c7046'])})
+      }
+    }
+  }
+  for(let i=0;i<8;i++){
+    const t=i*PI/4
+    branch([0,249,0],[cos(t)*115,290,sin(t)*115],20,3)
+  }
+  for(const n of ends)branch(joints[n],add3(joints[n],[0,46,0]),3,2)
+  distantMesh.push(...treeMesh.filter(p=>p.leaf))
+  for(const part of new Set([...treeMesh,...distantMesh])){
+    const c=[0,1,2].map(i=>part.poly.reduce((sum,p)=>sum+p[i],0)/part.poly.length)
+    part.center=c
+    part.radius=17+Math.max(...part.poly.map(p=>Math.hypot(...delta3(p,c))))
+  }
+}
+// Deform world positions only. Local voxel offsets and movement stay rigid.
+let breezeTime=0
+function sway([x,y,z]){
+  const h=Math.max(0,(240-y)/500)
+  const reach=Math.min(1,Math.hypot(x,z)/330)*Math.min(1,h*5)
+  const t=breezeTime
+  const wave=Math.sin(t*1.14)+.32*Math.sin(t*1.89+.6)
+  const tip=Math.sin(t*1.56-x*.006+z*.004)
+  return [x+8*h*h*wave+4*reach*tip,y+3*reach*tip,z+4*h*h*Math.sin(t*.92)+2*reach*wave]
+}
+function windMesh(part){
+  const poly=part.poly.map(sway)
+  if(part.leaf){
+    const [x,,z]=part.poly[0]
+    const phase=breezeTime*3.4+x*.044-z*.023
+    for(let i=1;i<4;i++){
+      const weight=i===2?1:.5
+      poly[i][1]+=weight*3*Math.sin(phase)
+      poly[i][0]+=weight*2*Math.cos(phase*.83)
+    }
+  }
+  return poly
+}
+function riding(p){return p.body?.peel??p.apple}
+function flying(i){
+  return i>=0&&state.ages[i]!==null&&state.ages[i]<World.landingTime(i)
+}
+function appleOffset(i){
+  const n=ends[i%ends.length],age=state.ages[i]
+  if(age===null)return delta3(sway(joints[n]),joints[n])
+  const t=age+(performance.now()-state.received)/1000
+  const flight=World.flightTime(i),height=World.groundY-World.fruitCenter(i)[1]
+  const bounce=Math.max(0,Math.min(1,(t-flight)/(.36*flight)))
+  const y=t<flight?height*(t/flight)**2:height*(1-.0324*4*bounce*(1-bounce))
+  return [0,y,0]
+}
+function orchard(){
+  if(!treeMesh.length)makeTree()
+  const ctx=drawingContext,queue=[]
+  const project=([x,y,z])=>rotatePoint(x,y,z,treeYaw,treePitch,1)
+  const screen=joints.map(p=>project(sway(p)))
+  targets=[]
+  function face(poly,color,lineWidth=0){
+    queue.push({poly,color,lineWidth,z:poly.reduce((s,p)=>s+p[2],0)/poly.length})
+  }
+  for(const part of treeMesh){
+    const poly=windMesh(part).map(project)
+    if(part.twig){face(poly,'#79503a',3);continue}
+    if(part.leaf){face(poly,part.leaf);continue}
+    const [a,b,c]=poly
+    const [nx,ny,nz]=norm3(cross3(b.map((x,i)=>x-a[i]),c.map((x,i)=>x-a[i])))
+    if(nz<0)continue
+    const l=.65+.26*nz-.3*ny-.15*nx+.04*part.wood
+    face(poly,'rgb('+[185,101,54].map(v=>Math.round(v*l)).join(',')+')')
+  }
+  const offsets=corners.map(v=>project(v.map(x=>x*5)))
+  const visible=dirs.map((d,i)=>({i,n:project(d)})).filter(f=>f.n[2]>.0001)
+  ends.forEach((n,slot)=>{
+    const i=me.tree*ends.length+slot
+    const gone=new Set(state.gone[i])
+    if(gone.size===cells.length)return
+    const center=add3(add3(joints[n],[0,67,0]),appleOffset(i))
+    const [x,y,z]=project(center)
+    targets.push({x,y,z,r:43,id:n,fruit:true,ground:state.ages[i]!==null})
+    for(const v of voxels){
+      if(gone.has(v.k))continue
+      const p=project(add3(center,[v.x*10,(v.y-3)*10,v.z*10]))
+      for(const f of visible){
+        const [dx,dy,dz]=dirs[f.i],k=key(v.x+dx,v.y+dy,v.z+dz)
+        if(shape.has(k)&&!gone.has(k))continue
+        const [a,b,c]=f.n,l=.78+.18*c-.29*b-.16*a
+        const rgb=v.skin?[252,55-v.y*3,67]:[255,206,117]
+        face(sides[f.i].map(j=>add3(p,offsets[j])),'rgb('+rgb.map(t=>Math.round(t*l)).join(',')+')')
+      }
+    }
+  })
+  for(let i=0;i<screen.length;i++){
+    const [x,y,z]=screen[i]
+    targets.push({x,y,z,r:24,id:i})
+    if(i)for(let k=1;k<10;k++){
+      const [x,y,z]=mix3(screen[nodes[i][3]],screen[i],k/10)
+      targets.push({x,y,z,r:15,id:i})
+    }
+  }
+  targets.sort((a,b)=>Number(!!b.fruit)-Number(!!a.fruit)||b.z-a.z)
+  ctx.save()
+  ctx.lineJoin='round'
+  for(const {poly,color,lineWidth} of queue.sort((a,b)=>a.z-b.z)){
+    ctx.beginPath()
+    for(const [x,y] of poly)ctx.lineTo(x,y)
+    ctx.fillStyle=ctx.strokeStyle=color
+    ctx.lineWidth=lineWidth||.65
+    if(!lineWidth){ctx.closePath();ctx.fill()}
+    ctx.stroke()
+  }
+  ctx.restore()
+  for(const piece of state.scraps||[]){
+    if(piece.space.startsWith('inside'))continue
+    for(const v of piece.links){
+      const pos=delta3(loosePosition(piece,v),grove[me.tree])
+      if(Math.hypot(...pos)<530)segment(...project(pos).slice(0,2),5,colors[piece.color])
+    }
+  }
+  for(const p of state.players.filter(p=>p.tree===me.tree&&!p.body?.ground&&(p.apple<0||flying(p.apple))).sort((a,b)=>(a.id===id)-(b.id===id))){
+    const a=screen[p.node],b=screen[p.path[0]]||a
+    const pos=p.body?.x
+    const [x,y]=p.apple>=0?project(add3(World.fruitCenter(p.apple),appleOffset(p.apple))):
+      pos?project(p.body.peel===undefined?sway(pos):add3(pos,appleOffset(p.body.peel))):mix3(a,b,p.progress)
+    const path=tails.get(p.id).path
+    for(let i=path.length-1;i>0;i--){
+      const [u,v]=p.apple>=0?project(add3(add3(World.fruitCenter(p.apple),appleOffset(p.apple)),
+        [path[i][0]*10,(path[i][1]-3)*10,path[i][2]*10])):project(delta3(path[i],grove[p.tree]))
+      segment(u,v,10-3*i/path.length,colors[p.id])
+    }
+    worm(x,y,14,colors[p.id])
+    nameTag(p,x,y-30)
+  }
+}
+// Rotate world-space voxel vertices about the apple centre, then project
+// orthographically. Camera depth increases toward the viewer.
+function rotatePoint(x,y,z,yawAngle=yaw,pitchAngle=pitch,size=cell){
+  const u=x*Math.cos(yawAngle)+z*Math.sin(yawAngle)
+  const v=z*Math.cos(yawAngle)-x*Math.sin(yawAngle)
+  return [u*size,(y*Math.cos(pitchAngle)-v*Math.sin(pitchAngle))*size,
+    (v*Math.cos(pitchAngle)+y*Math.sin(pitchAngle))*size]
+}
+const voxels=cells.map(k=>{
+  const [x,y,z]=k.split(',').map(Number)
+  const skin=dirs.some(([a,b,c])=>!shape.has(key(x+a,y+b,z+c)))
+  return {x,y,z,k,skin}
+})
+const corners=[[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],
+  [-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]]
+const sides=[[1,2,6,5],[2,3,7,6],[0,4,7,3],[0,1,5,4],[0,1,2,3],[4,5,6,7]]
+function insideApple(){
+  cell=58
+  const gone=new Set(state.gone[me.apple])
+  const projectCell=([x,y,z])=>rotatePoint(x,y-3,z)
+  const head=projectCell(me.pos)
+  const offsets=corners.map(v=>rotatePoint(...v).map(n=>n*.476))
+  const faces=dirs.map((d,i)=>{
+    const [x,y,z]=rotatePoint(...d).map(v=>v/cell)
+    return {i,z,light:.77+.18*z-.26*y-.13*x}
+  }).filter(f=>f.z>.0001)
+  const blocks=[]
+  for(const v of voxels){
+    if(gone.has(v.k)||mode===2&&v.z!==me.pos[2])continue
+    const [x,y,z]=projectCell([v.x,v.y,v.z])
+    const near=dist(x,y,head[0],head[1])/cell
+    const fade=z>head[2]+2 && near<1.46
+    const alpha=fade?.10:mode===1?(v.z===me.pos[2]?.84:.105):1
+    const rgb=state.ages[me.apple]===null&&World.anchors.includes(v.k)?[255,160,20]:v.skin?[246,48+6*(3-v.y),69]:[255,211,124]
+    blocks.push({x,y,z,alpha,rgb})
+  }
+  // Stem and leaf are attached to the top of the rotating volume.
+  const base=rotatePoint(0,-2.36,0),tip=rotatePoint(.26,-4.14,.08)
+  const leaf=rotatePoint(1.48,-4.36,.1)
+  if(state.ages[me.apple]===null)blocks.push({z:tip[2],stem:true})
+  const ctx=drawingContext
+  ctx.save()
+  ctx.lineJoin='round'
+  for(const b of blocks.sort((a,b)=>a.z-b.z)){
+    if(b.stem){
+      stroke('#ac6a40');strokeWeight(13);line(...base.slice(0,2),...tip.slice(0,2))
+      const [x,y]=tip,[u,v]=leaf
+      noStroke();fill('#86da55')
+      beginShape();vertex(x,y);bezierVertex(x+13,y-35,u-12,v-12,u,v)
+      bezierVertex(u-6,v+21,x+24,y+22,x,y);endShape(CLOSE)
+      continue
+    }
+    ctx.globalAlpha=b.alpha
+    for(const f of faces){
+      ctx.beginPath()
+      for(const j of sides[f.i]){
+        const [u,v]=offsets[j]
+        ctx.lineTo(b.x+u,b.y+v)
+      }
+      ctx.closePath()
+      ctx.fillStyle='rgb('+b.rgb.map(n=>Math.min(255,Math.round(n*f.light))).join(',')+')'
+      ctx.fill()
+      ctx.lineWidth=1.3
+      ctx.strokeStyle='rgba(255,224,190,.33)'
+      ctx.stroke()
+    }
+    ctx.globalAlpha=1
+  }
+  ctx.restore()
+  for(const piece of state.scraps||[])if(piece.space==='inside'+me.apple)
+    for(const v of piece.links)if(mode!==2||v[2]===me.pos[2])segment(...projectCell(v).slice(0,2),13,colors[piece.color])
+  for(const p of state.players.filter(p=>p.apple===me.apple).sort((a,b)=>(a.id===id)-(b.id===id))){
+    if(mode===2&&p.pos[2]!==me.pos[2])continue
+    noStroke();fill(colors[p.id])
+    const links=p.links||p.trail||[]
+    push()
+    stroke(colors[p.id]);strokeWeight(14)
+    ctx.globalAlpha=.6
+    links.forEach((v,i)=>{
+      const prev=i?links[i-1]:p.pos
+      if(mode!==2||v[2]===me.pos[2]&&prev[2]===me.pos[2])
+        line(...projectCell(prev).slice(0,2),...projectCell(v).slice(0,2))
+    })
+    pop()
+    links.forEach((v,i)=>{
+      if(mode!==2||v[2]===me.pos[2]){
+        const [x,y,z]=projectCell(v)
+        ctx.globalAlpha=z<head[2]-10?.45:.85
+        segment(x,y,16-6*i/links.length,colors[p.id])
+        ctx.globalAlpha=1
+      }
+    })
+    const [x,y]=projectCell(p.pos)
+    worm(x,y,23,colors[p.id])
+    nameTag(p,x,y-40)
+  }
+  // The axis guide follows the same camera as the fruit.
+  push();translate(215,218);strokeWeight(2);textSize(14);textAlign(CENTER,CENTER)
+  for(const [i,label,c] of [[0,'D','#ff8585'],[3,'W','#7fffd7'],[5,'E','#8bbaff']]){
+    const [x,y]=rotatePoint(...dirs[i])
+    stroke(c);line(0,0,x*.52,y*.52);noStroke();fill(c);text(label,x*.75,y*.75)
+  }
+  pop()
+}
+function draw(){
+  labels.length=0
+  breezeTime=millis()/1000
+  clear()
+  if(!me)return
+  const falling=flying(riding(me))
+  const tree=me.apple<0||falling
+  unit=tree?min(width/850,height/735):min(width/550,height/560)
+  origin=[width/2,height/2]
+  translate(...origin)
+  if(fpv&&!falling)return drawFPV()
+  if(me.body?.ground){targets=[];return orchardMap(surfaceAxes(),true)}
+  scale(unit)
+  if(tree)orchard()
+  else insideApple()
+}
+
+let fpv=false,lookYaw=0,lookPitch=0,held=null,lastMove=0
+const dot3=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2]
+const delta3=(a,b)=>a.map((v,i)=>v-b[i])
+function exits(){
+  if(me.apple>=0)return dirs.map((v,i)=>{
+    const k=key(...add3(me.pos,v))
+    return {v,cmd:'d'+i,label:!shape.has(k)?'Piir':state.gone[me.apple].includes(k)?'Tühi käik':'Söö'}
+  })
+  return []
+}
+function aimForward(){
+  if(!me)return
+  if(me.apple<0){
+    lookYaw=0;lookPitch=me.body?.peel!==undefined?1.19:.22
+    if(me.body?.ground){
+      const nearest=grove.slice().sort((a,b)=>Math.hypot(...delta3(a,me.body.x))-Math.hypot(...delta3(b,me.body.x)))[0]
+      const [x,,z]=delta3(me.body.x,nearest),[a,,b]=me.body.forward
+      lookYaw=Math.atan2(b*x-a*z,-a*x-b*z)
+      lookPitch=.08
+    }
+    send('surface')
+    return
+  }
+  const paths=exits()
+  const v=(paths.find(p=>p.cmd==='d1'&&p.label==='Söö')||paths.find(p=>p.label==='Söö')||paths[1]).v
+  lookYaw=Math.atan2(v[0],-v[2])
+  if(Math.abs(v[1])>.94)lookYaw=0
+  lookPitch=Math.asin(v[1])
+}
+let motion=null,climbBlend=null
+function location3(){
+  return me.body?me.body.x:me.apple<0?mix3(joints[me.node],joints[me.path[0]]||joints[me.node],me.progress):me.pos.slice()
+}
+function cameraLocation(now){
+  if(!motion)return location3()
+  // Bridge small gaps in the 90 ms ground snapshots, bounded to 45 ms.
+  const limit=me.body?.ground&&held&&me.walk?1.5:1
+  const fraction=Math.min(limit,(now-motion.start)/motion.duration)
+  return mix3(motion.from,motion.to,fraction)
+}
+function updateMotion(previous){
+  const to=location3(),now=performance.now()
+  if(!motion||previous!==me.apple||!!motion.body!==!!me.body){
+    motion={from:to,to,start:now,duration:1,body:!!me.body,normal:me.body?.n,heading:me.body?.forward}
+    return
+  }
+  if(motion.to.every((x,i)=>x===to[i]))return
+  const from=cameraLocation(now)
+  motion={...motion,from,to,start:now,duration:me.apple<0||me.falling?92:164,
+    oldNormal:motion.normal,oldHeading:motion.heading}
+}
+const pressed=new Set()
+let freeMouse=false
+function stopWalking(){
+  pressed.clear()
+  held=null
+  if(fpv&&me?.apple<0)send('stop')
+}
+function mouseMode(){
+  el('mouseMode').hidden=!fpv
+  el('mouseMode').textContent=freeMouse?'Hiir · vaba':'Hiir · lohista'
+  if(fpv&&freeMouse){
+    try{arena.requestPointerLock?.()?.catch(()=>{})}catch{}
+  }else if(document.pointerLockElement===arena)document.exitPointerLock()
+}
+el('mouseMode').onclick=()=>{
+  freeMouse=!freeMouse
+  drag=null
+  mouseMode()
+}
+el('fpv').onclick=()=>{
+  stopWalking()
+  fpv=!fpv
+  drag=motion=climbBlend=null
+  frameRate(fpv?60:25)
+  el('fpv').textContent=fpv?'B · Üldvaade':'B · FPV'
+  if(fpv)aimForward()
+  else send('look:off')
+  lastLook=''
+  mouseMode()
+}
+document.addEventListener('mousemove',e=>{
+  if(!fpv||!freeMouse||!me||e.sourceCapabilities?.firesTouchEvents)return
+  lookYaw+=e.movementX*.0045
+  lookPitch=Math.max(-Math.PI/2,Math.min(Math.PI/2,lookPitch+e.movementY*.0045))
+})
+document.addEventListener('pointerlockchange',()=>{
+  if(!document.pointerLockElement)stopWalking()
+})
+window.addEventListener('keyup',e=>{
+  pressed.delete(e.code)
+  if(held===e.code)held=[...pressed].at(-1)||null
+  if(fpv&&!held)stopWalking()
+  else if(fpv&&me?.apple<0)stepFPV(0)
+})
+window.addEventListener('blur',stopWalking)
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stopWalking()})
+let lastLook=''
+function syncLook(){
+  if(!fpv||!me||ws?.readyState!==1)return
+  const yaw=Math.atan2(Math.sin(lookYaw),Math.cos(lookYaw))
+  const message='look:'+yaw.toFixed(4)+','+lookPitch.toFixed(4)
+  if(message!==lastLook){send(message);lastLook=message}
+}
+// Movement has its own clock even when p5 skips a frame.
+setInterval(()=>{
+  syncLook()
+  if(fpv&&held&&me?.apple<0&&ws?.readyState===1)stepFPV(0)
+},50)
+function surfaceAxes(body=me.body,yaw=lookYaw,pitch=lookPitch,pose=motion){
+  const n=norm3(pose?.normal||body.n)
+  const right=norm3(cross3(n,pose?.heading||body.forward))
+  const forward=cross3(right,n)
+  const side=mixDir(right,forward,yaw)
+  const ahead=mixDir(forward,right,-yaw)
+  const down=n.map(v=>-v)
+  return [side,mixDir(down,ahead,pitch),mixDir(ahead,down,-pitch)]
+}
+function mixDir(a,b,angle){
+  return a.map((v,i)=>v*Math.cos(angle)-b[i]*Math.sin(angle))
+}
+function basis(yaw=lookYaw,pitch=lookPitch){
+  const s=Math.sin(yaw),c=Math.cos(yaw),a=Math.sin(pitch),b=Math.cos(pitch)
+  return [[c,0,s],[-s*a,b,c*a],[s*b,a,-c*b]]
+}
+function selectExit(direction){
+  return exits().map(p=>({...p,score:dot3(p.v,direction)})).sort((a,b)=>b.score-a.score)[0]
+}
+function stepFPV(index){
+  if(me.falling)return
+  if(me.apple<0){
+    const active=(k,a)=>Number(pressed.has(k)||pressed.has(a))
+    const f=active('KeyW','ArrowUp')-active('KeyS','ArrowDown')
+    const r=active('KeyD','ArrowRight')-active('KeyA','ArrowLeft')
+    const x=Math.round(1000*(f*cos(lookYaw)-r*sin(lookYaw)))
+    const y=Math.round(1000*(f*sin(lookYaw)+r*cos(lookYaw)))
+    send('m'+x+','+y)
+    lastMove=millis()
+    return
+  }
+  const [right,,forward]=basis()
+  const d=(index<2?forward:right).map(v=>v*([1,-1,-1,1][index]))
+  const p=selectExit(d)
+  if(p&&p.score>.49&&p.label!=='Piir')send(p.cmd)
+
+  lastMove=millis()
+}
+function drawFPV(){
+  const tree=me.apple<0
+  if(!treeMesh.length)makeTree()
+  if(!tree&&held&&millis()-lastMove>165)
+    stepFPV(['KeyW','ArrowUp','KeyS','ArrowDown','KeyA','ArrowLeft','KeyD','ArrowRight'].indexOf(held)>>1)
+  if(tree&&!me.body)return
+  if(tree&&motion?.oldNormal){
+    const t=Math.min(1,(performance.now()-motion.start)/motion.duration)
+    motion.normal=norm3(mix3(motion.oldNormal,me.body.n,t))
+    motion.heading=norm3(mix3(motion.oldHeading,me.body.forward,t))
+  }
+  let axes=tree?surfaceAxes():basis()
+  const focus=tree?null:selectExit(axes[2])
+  const base=cameraLocation(performance.now())
+  const skin=me.body?.peel
+  let eye=tree?add3(skin===undefined?sway(base):base,(motion?.normal||me.body.n).map(v=>v*(me.body.ground?28:skin!==undefined?16:14))):base
+  if(!tree){
+    // Leave room for the crown of the head below the first-person camera.
+    eye=base.map((v,i)=>v-.35*axes[1][i]-.13*axes[2][i])
+  }
+  if(climbBlend){
+    const t=Math.min(1,(performance.now()-climbBlend.start)/420)
+    const blend=t*t*(3-2*t)
+    eye=mix3(climbBlend.eye,eye,blend)
+    const forward=norm3(mix3(climbBlend.axes[2],axes[2],blend))
+    const right=norm3(cross3(forward,mix3(climbBlend.axes[1],axes[1],blend)))
+    axes=[right,cross3(right,forward),forward]
+    if(t===1)climbBlend=null
+  }
+  if(skin!==undefined){
+    const k=World.pickBlock(skin,eye,axes[2],new Set(state.gone[skin]))
+    targetBlock=k?{k,dir:axes[2]}:null
+    el('eat').disabled=!k
+  }
+  const lens=Math.min(width*.46,height*(tree?.50:.43)),near=tree?3:.035
+  const camera=p=>{
+    const d=delta3(p,eye)
+    return [dot3(d,axes[0]),dot3(d,axes[1]),dot3(d,axes[2])]
+  }
+  const slopeX=width/(2*lens),slopeY=height/(2*lens)
+  const marginX=Math.hypot(1,slopeX),marginY=Math.hypot(1,slopeY)
+  function visible(center,r){
+    const [x,y,z]=camera(center)
+    return z+r>near&&Math.abs(x)<z*slopeX+r*marginX&&Math.abs(y)<z*slopeY+r*marginY
+  }
+  const screen=p=>[lens*p[0]/p[2],lens*p[1]/p[2]]
+  const queue=[]
+  function surface(poly,paint,edge){
+    const points=poly.map(camera),cut=[]
+    for(let i=0;i<points.length;i++){
+      const a=points[i],b=points[(i+1)%points.length]
+      if(a[2]>=near)cut.push(a)
+      if((a[2]>=near)!==(b[2]>=near))cut.push(mix3(a,b,(near-a[2])/(b[2]-a[2])))
+    }
+    if(cut.length<3)return
+    queue.push({paint,edge,z:cut.reduce((s,p)=>s+p[2],0)/cut.length,poly:cut.map(screen)})
+  }
+  function fruit(i,center,size){
+    const gone=new Set(state.gone[i])
+    for(const v of voxels){
+      if(gone.has(v.k))continue
+      const p=add3(center,[v.x*size,(v.y-3)*size,v.z*size])
+      const rel=delta3(eye,p)
+      dirs.forEach((d,j)=>{
+        if(dot3(rel,d)<size*.5)return
+        const k=key(...add3([v.x,v.y,v.z],d))
+        if(shape.has(k)&&!gone.has(k))return
+        const selected=skin===i&&targetBlock?.k===v.k
+        const rgb=selected?[87,255,177]:state.ages[i]===null&&World.anchors.includes(v.k)?[255,160,20]:v.skin?[239,57,71]:[255,191,94]
+        const shade=[.91,.73,.77,1,.85,.97][j]
+        surface(sides[j].map(k=>add3(p,corners[k].map(t=>t*size*.5))),
+          'rgb('+rgb.map(t=>Math.round(t*shade)).join(',')+')',tree?'#962c40':'#71393a')
+      })
+    }
+  }
+  const tags=[]
+  const origin=originForTail(skin)
+  drawLooseLinks(camera,screen,lens,origin,queue)
+  for(const player of state.players){
+    if(player.apple!==me.apple)continue
+    const own=player.id===id
+    const head=own?(tree&&skin===undefined?sway(base):base):delta3(playerPosition(player),origin)
+    drawWorm3D(player,head,origin,surface,camera,visible,axes,eye,tags)
+  }
+  if(tree){
+    const origin=me.body.ground?[0,0,0]:grove[me.tree]
+    for(const [index,location] of grove.entries()){
+      if(skin!==undefined&&index!==me.tree)continue
+      const shift=delta3(location,origin)
+      const distance=Math.hypot(shift[0]-eye[0],shift[2]-eye[2])
+      if(!visible(shift,525))continue
+      if(skin===undefined){
+        for(const part of (distance>400?distantMesh:treeMesh)){
+          if(part.twig||!visible(add3(part.center,shift),part.radius))continue
+          const poly=windMesh(part).map(p=>add3(p,shift))
+          surface(poly,part.leaf||['#ad613a','#874427','#c77c46'][part.wood])
+        }
+      }
+      ends.forEach((n,slot)=>{
+        const i=index*ends.length+slot
+        const offset=skin===undefined?appleOffset(i):delta3(appleOffset(i),appleOffset(skin))
+        const center=add3(add3(add3(joints[n],shift),[0,67,0]),offset)
+        if(!visible(center,50)||state.gone[i].length===cells.length)return
+        if(Math.hypot(...delta3(center,eye))>370){
+          const ring=Array.from({length:10},(_,k)=>{
+            const a=k*TWO_PI/10
+            return center.map((v,j)=>v+30*cos(a)*axes[0][j]+32*sin(a)*axes[1][j])
+          })
+          surface(ring,'#ee3951','#a11c38')
+        }else fruit(i,center,10)
+      })
+    }
+  }else fruit(me.apple,[0,3,0],1)
+  const ctx=drawingContext
+  ctx.save()
+  if(me.body?.ground)drawMeadow(ctx,eye,axes,lens)
+  for(const item of queue.sort((a,b)=>b.z-a.z)){
+    if(item.loose){
+      const {x,y,r,color}=item
+      const gloss=ctx.createRadialGradient(x-r*.35,y-r*.4,0,x,y,r)
+      gloss.addColorStop(0,'#ffffff');gloss.addColorStop(.24,color);gloss.addColorStop(1,'#172a38')
+      ctx.fillStyle=gloss;ctx.beginPath();ctx.arc(x,y,r,0,TWO_PI);ctx.fill()
+      continue
+    }
+    ctx.beginPath()
+    for(const p of item.poly)ctx.lineTo(...p)
+    ctx.closePath()
+    ctx.fillStyle=item.paint
+    ctx.fill()
+    ctx.strokeStyle=item.edge||item.paint
+    ctx.lineWidth=tree?.7:4
+    ctx.stroke()
+  }
+  ctx.restore()
+  for(const {player,v,radius} of tags){
+    const [x,y]=screen(v)
+    nameTag(player,x,y-radius*lens/v[2]-16)
+  }
+  noStroke()
+  textAlign(CENTER,CENTER);textSize(14)
+  noFill();stroke('#071126');strokeWeight(5);circle(0,0,16)
+  stroke('#62ffce');strokeWeight(2);circle(0,0,16);point(0,0)
+  noStroke();fill('#091326df');rect(-124,height*.4-17,248,34,10)
+  if(me.body?.ground)orchardMap(axes)
+  fill('#ffffff');text(skin!==undefined?(targetBlock?'Tühik · hammusta':'Sihi õuna · R'):me.falling?'Kukud…':tree?(me.body.ground?'Maapind':me.body.limb<=3?'Tüvi':'Oks'):'↑  '+focus.label,0,height*.4)
+}
+
+// Intersect screen rays with a horizontal meadow. The grass stays in world
+// coordinates so nearby details give a sense of speed while crawling.
+function drawMeadow(ctx,eye,axes,lens){
+  const [right,down,forward]=axes
+  const horizon=Math.max(-height/2,Math.min(height/2,-lens*forward[1]/Math.max(.0001,down[1])))
+  const sky=ctx.createLinearGradient(0,-height/2,0,height/2)
+  sky.addColorStop(0,'#101932')
+  sky.addColorStop(1,'#426887')
+  ctx.fillStyle=sky
+  ctx.fillRect(-width/2,-height/2,width,height)
+  const turf=ctx.createLinearGradient(0,horizon,0,height/2+1)
+  turf.addColorStop(0,'#365f57')
+  turf.addColorStop(.35,'#204b43')
+  turf.addColorStop(1,'#0e342d')
+  ctx.fillStyle=turf
+  ctx.fillRect(-width/2,horizon,width,height/2-horizon)
+  const hash=n=>{const x=Math.sin(n*17.53)*4391.42;return x-Math.floor(x)}
+  const grid=19
+  for(let x=Math.floor(eye[0]/grid)-18;x<=Math.floor(eye[0]/grid)+18;x++){
+    for(let z=Math.floor(eye[2]/grid)-18;z<=Math.floor(eye[2]/grid)+18;z++){
+      const n=x*189+z
+      const rel=[(x+hash(n))*grid-eye[0],290-eye[1],(z+hash(n+27))*grid-eye[2]]
+      const depth=dot3(rel,forward)
+      if(depth<4)continue
+      const scale=lens/depth,u=dot3(rel,right)*scale,v=dot3(rel,down)*scale
+      if(Math.abs(u)>width/2+15||Math.abs(v)>height/2+60)continue
+      const h=scale*(2+hash(n+7)*4)
+      ctx.fillStyle=hash(n+3)>.5?'#4c9366':'#34795c'
+      ctx.beginPath()
+      ctx.moveTo(u-h*.35,v);ctx.lineTo(u-h*.6,v-h*.7);ctx.lineTo(u,v-h*.23)
+      ctx.lineTo(u+h*.24,v-h);ctx.lineTo(u+h*.23,v)
+      ctx.fill()
+    }
+  }
+}
+
+// North is negative Z. The arrow shows the player's actual viewing direction.
+function orchardMap(axes,large=false){
+  push()
+  const size=large?min(width,height)*.88:min(158,width*.29,height*.36)
+  if(!large)translate(width/2-size*.55,-height/2+size*.55)
+  scale(size/160)
+  noStroke();fill('#091326e8');rect(-80,-80,160,160,14)
+  const mapPoint=([x,,z])=>[(x-270)*.068,(z-425)*.068]
+  stroke('#29475a');strokeWeight(1);noFill();circle(0,0,143)
+  textSize(11);textAlign(CENTER,CENTER)
+  for(const [i,p] of grove.entries()){
+    const [x,y]=mapPoint(p)
+    noStroke();fill('#256943');circle(x,y,21)
+    fill('#bcffb2');text(i+1,x,y)
+    ends.forEach((n,j)=>{
+      const k=i*ends.length+j
+      if(state.ages[k]===null||state.gone[k].length===cells.length)return
+      fill('#ff5864');circle(...mapPoint(add3(p,joints[n])),5)
+    })
+  }
+  const [x,y]=mapPoint(me.body.x)
+  translate(x,y)
+  rotate(atan2(axes[2][2],axes[2][0]))
+  fill('#59ffcc');stroke('#071528');triangle(10,0,-5,5,-3,0)
+  triangle(10,0,-3,0,-5,-5)
+  pop()
+}
+
+const labels=[],tails=new Map()
+function nameTag(p,x,y){
+  push()
+  const zoom=drawingContext.getTransform().a||1
+  const size=13/zoom
+  textSize(size);textStyle(BOLD);textAlign(CENTER,CENTER)
+  const name=playerName(p)+' · '+tailLength(p),w=textWidth(name)+size*1.35,h=size*1.65
+  const limit=height/(2*zoom)-h/2
+  y=constrain(y,-limit,limit)
+  x=constrain(x,(w-width/zoom)/2,(width/zoom-w)/2)
+  const direction=y<0?1:-1
+  for(const tag of labels){
+    if(abs(tag.x-x)<(tag.w+w)/2&&abs(tag.y-y)<h)y=tag.y+direction*(h+2/zoom)
+  }
+  labels.push({x,y,w})
+  noStroke();fill('#071324e8');rect(x-w/2,y-h/2,w,h,size*.52)
+  fill(colors[p.id]);text(name,x,y)
+  pop()
+}
+function playerPosition(p){
+  if(p.apple>=0)return p.pos
+  if(p.body?.ground)return p.body.x
+  const local=p.body?.x||mix3(joints[p.node],joints[p.path[0]]||joints[p.node],p.progress)
+  return add3(grove[p.tree],p.body?.peel!==undefined?add3(local,appleOffset(p.body.peel)):sway(local))
+}
+function trackTails(){
+  for(const [id] of tails)if(!state.players.some(p=>p.id===id))tails.delete(id)
+  for(const p of state.players){
+    const path=[playerPosition(p)]
+    for(const v of p.links||p.trail||[]){
+      if(p.apple>=0||p.body?.ground)path.push(v)
+      else if(p.body?.peel!==undefined)path.push(add3(v,appleOffset(p.body.peel)))
+      else path.push(add3(grove[p.tree],sway(delta3(v,grove[p.tree]))))
+    }
+    tails.set(p.id,{apple:p.apple,path})
+  }
+}
+function segment(x,y,r,c){
+  noStroke()
+  fill('#071326');circle(x,y,2*r+2)
+  fill(c);circle(x,y,2*r)
+  fill('#ffffff55');ellipse(x-r*.22,y-r*.4,r*.75,r*.32)
+}
+function originForTail(skin){
+  return me.apple>=0||me.body?.ground?[0,0,0]:
+    add3(grove[me.tree],skin===undefined?[0,0,0]:appleOffset(skin))
+}
+
+// Submit the body to the same perspective and depth pass as the scenery.
+function drawWorm3D(player,head,origin,surface,camera,visible,axes,eye,tags){
+  const path=tails.get(player.id)?.path
+  if(!path)return
+  const inside=me.apple>=0
+  const radius=inside?.16:player.body?.peel!==undefined?1.8:4.2
+  const rgb=colors[player.id].slice(1).match(/../g).map(s=>parseInt(s,16))
+  const shade=k=>'rgb('+rgb.map(v=>Math.round(v*k)).join(',')+')'
+  const points=[head]
+  for(const point of path.slice(1)){
+    const pos=delta3(point,origin)
+    if(Math.hypot(...delta3(pos,points.at(-1)))>radius*.12)points.push(pos)
+  }
+  const own=player.id===id
+  const headRadius=radius*1.36
+  const normal=player.body?.n||[0,-1,0]
+  const look=own?[lookYaw,lookPitch]:player.look
+  let heading=points.length>1?norm3(delta3(head,points[1])):player.body?.forward||[0,0,1]
+  let right=norm3(cross3(normal,heading))
+  let gaze=heading
+  if(look){
+    const [yaw,pitch]=look
+    const frame=player.body?surfaceAxes(player.body,yaw,pitch,own?motion:null):basis(yaw,pitch)
+    right=frame[0]
+    gaze=frame[2]
+    // Keep the neck above the bark when the camera looks straight down.
+    heading=player.body?surfaceAxes(player.body,yaw,pitch*.46,own?motion:null)[2]:gaze
+  }
+  if(Math.hypot(...right)<.5)right=axes[0]
+  const up=norm3(cross3(heading,right))
+  const center=inside?head:head.map((v,i)=>v+normal[i]*radius*.65+heading[i]*radius*.38)
+  const view=camera(center)
+  if(visible(center,headRadius*1.6)&&Math.hypot(...view)>headRadius*1.1){
+    const face=norm3(add3(heading,up.map(v=>v*1.1)))
+    const detail=view[2]<radius*36
+    sphereMesh(center,headRadius,shade,detail?14:8)
+    for(const sign of [-1,1]){
+      const offset=norm3(face.map((v,i)=>v+sign*.49*right[i]))
+      const eyeCenter=center.map((v,i)=>v+offset[i]*headRadius*.96)
+      const pupil=eyeCenter.map((v,i)=>v+gaze[i]*headRadius*.25)
+      sphereMesh(eyeCenter,headRadius*.31,k=>'rgb('+[255,255,255].map(n=>Math.round(n*k)).join(',')+')',detail?10:6)
+      sphereMesh(pupil,headRadius*.165,()=>'#081829',8)
+      if(detail)sphereMesh(pupil.map((v,i)=>v+(gaze[i]+up[i]*.42)*headRadius*.14),headRadius*.048,()=>'#fff',6)
+    }
+    if(!own&&view[2]>headRadius&&view[2]<950)tags.push({player,v:view,radius:headRadius*1.3})
+  }
+  function sphereMesh(c,r,paint,count){
+    const facing=norm3(delta3(eye,c))
+    const u=norm3(cross3(facing,Math.abs(facing[1])>.95?[1,0,0]:[0,1,0]))
+    const v=cross3(facing,u)
+    let last
+    for(let i=0;i<=count/2;i++){
+      const lat=i*PI/count
+      const ring=Array.from({length:count},(_,j)=>{
+        const angle=j*TWO_PI/count
+        const radial=facing.map((x,k)=>x*cos(lat)+sin(lat)*(u[k]*cos(angle)+v[k]*sin(angle)))
+        const stretch=c===center?.16*dot3(radial,heading):0
+        return c.map((x,k)=>x+r*(radial[k]+stretch*heading[k]))
+      })
+      if(last)for(let j=0;j<count;j++){
+        const m=(j+1)%count
+        const n=norm3(delta3(mix3(last[j],ring[m],.5),c))
+        const col=paint(.77+.15*dot3(n,facing)-.18*dot3(n,axes[1])-.08*dot3(n,axes[0]))
+        surface([last[j],last[m],ring[m],ring[j]],col,col)
+      }
+      last=ring
+    }
+  }
+  if(points.length<2)return
+  let previous=null,side=null
+  for(let i=0;i<points.length;i++){
+    const p=points[i],next=points[i+1]||p,prev=points[i-1]||p
+    let axis=norm3(delta3(next,prev))
+    if(Math.hypot(...axis)<.5)axis=norm3(delta3(p,prev))
+    if(!side||abs(dot3(side,axis))>.97)side=abs(axis[1])<.9?[0,1,0]:[1,0,0]
+    const up=norm3(cross3(axis,side))
+    side=cross3(up,axis)
+    const r=radius*(1-.4*i/points.length)
+    const ringAt=(center,size)=>Array.from({length:10},(_,j)=>{
+      const a=j*TWO_PI/10
+      return center.map((v,k)=>v+size*(side[k]*cos(a)+up[k]*sin(a)))
+    })
+    const ring=ringAt(p,i===points.length-1?r*.1:r*.76)
+    if(previous&&camera(p)[2]>radius*.9&&visible(p,radius*6)){
+      const rings=[previous,ringAt(mix3(prev,p,.25),r),ringAt(mix3(prev,p,.6),r*1.03),
+        ringAt(mix3(prev,p,.85),r*.92),ring]
+      for(let k=1;k<rings.length;k++){
+        const a=rings[k-1],b=rings[k]
+        for(let j=0;j<10;j++){
+          const m=(j+1)%10
+          const color=shade((.76+.22*cos(j*TWO_PI/10))*[0,.82,1,.95,.72][k])
+          surface([a[j],a[m],b[m],b[j]],color,color)
+        }
+      }
+      if(i===points.length-1)surface(ring,shade(.72))
+    }
+    previous=ring
+  }
+}
+function tailSpace(p){
+  return p.apple>=0?'inside'+p.apple:p.body?.peel!==undefined?'skin'+p.body.peel:'orchard'
+}
+function loosePosition(piece,v){
+  if(piece.space.startsWith('inside'))return v
+  if(piece.space.startsWith('skin'))return add3(v,appleOffset(Number(piece.space.slice(4))))
+  return v
+}
+function drawLooseLinks(camera,screen,lens,origin,queue){
+  for(const piece of state.scraps||[]){
+    if(piece.space!==tailSpace(me))continue
+    const radius=me.apple>=0?.18:me.body?.peel!==undefined?1.7:3.2
+    for(const raw of piece.links){
+      const cam=camera(delta3(loosePosition(piece,raw),origin))
+      if(cam[2]<radius||cam[2]>950)continue
+      const [x,y]=screen(cam),r=radius*lens/cam[2]
+      if(abs(x)>width/2+r||abs(y)>height/2+r)continue
+      queue.push({z:cam[2],loose:true,x,y,r,color:colors[piece.color]})
+    }
+  }
+}
