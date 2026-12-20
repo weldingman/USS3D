@@ -9,7 +9,7 @@ const server = http.createServer((req,res)=>{
   fs.createReadStream(__dirname+'/'+path).pipe(res)
 })
 const wss = new WebSocketServer({server,maxPayload:256})
-const {grove,anchors,core,groundY,landingTime,fruitCenter,onPeel,pickBlock,joints,attach,crawl,nodes,ends,cells,shape,key,dirs,route,points}=require('./world')
+const {launchPoint,flightStep,grove,anchors,core,groundY,landingTime,fruitCenter,onPeel,pickBlock,joints,attach,crawl,nodes,ends,cells,shape,key,dirs,route,points}=require('./world')
 const players=new Map()
 const apples=grove.flatMap(()=>ends).map(()=>({gone:new Set(),chunks:[],reset:0,detached:0}))
 function appleAt(p,node){
@@ -184,9 +184,7 @@ function releaseSwing(p){
   const source=p.apple
   if(!p.hanging||source<0||apples[source].detached)return
   const velocity=swings.get(p)?.velocity||[0,0,0]
-  const center=fruitCenter(source)
-  const world=point=>point.map((v,k)=>grove[p.tree][k]+center[k]+v*10-(k===1?28:0))
-  const x=world(p.pos),links=p.links.map(world)
+  const x=launchPoint(source,p.pos),links=p.links.map(v=>launchPoint(source,v))
   leave(p,true)
   p.flight={source,velocity}
   p.body={ground:true,x,n:[0,-1,0],forward:[0,0,-1]}
@@ -197,22 +195,11 @@ function releaseSwing(p){
 function fly(p){
   const {source,velocity}=p.flight
   const x=p.body.x
-  // Integrate in 10 ms steps so even a fast launch hits the peel.
+  const available=i=>!apples[i].detached&&!apples[i].reset
   for(let step=0;step<9;step++){
-    for(let k=0;k<3;k++)x[k]+=velocity[k]*.01
-    x[1]+=.5*535*.01*.01
-    velocity[1]+=535*.01
-    for(let i=0;i<apples.length;i++){
-      if(i===source||apples[i].detached||apples[i].reset)continue
-      const origin=grove[Math.floor(i/ends.length)],center=fruitCenter(i)
-      const offset=x.map((v,k)=>v-origin[k]-center[k])
-      if(Math.hypot(offset[0]/40,offset[1]/40,offset[2]/32)<=1){
-        land(p,i,offset)
-        return
-      }
-    }
-    if(x[1]>=290){
-      x[1]=290
+    const hit=flightStep(x,velocity,source,available)
+    if(hit){
+      if(hit.apple>=0){land(p,hit.apple,hit.offset);return}
       traceTail(p)
       p.links=flattenLinks([x,...p.links],5).slice(1)
       delete p.flight
@@ -690,9 +677,11 @@ function tick(){
     settle(p)
     swing(p,now)
   }
-  const snapshots=[...players.values()].map(({tailSpace,tailHead,links,...p})=>({
-    ...p,trail:links.slice(0,5),links:links.map(v=>v.map(x=>Math.round(x*100)/100))
-  }))
+  const snapshots=[...players.values()].map(player=>{
+    const {tailSpace,tailHead,links,...p}=player
+    if(p.hanging)p.launchVelocity=swings.get(player)?.velocity||[0,0,0]
+    return {...p,trail:links.slice(0,5),links:links.map(v=>v.map(x=>Math.round(x*100)/100))}
+  })
   for(const p of players.values())delete p.duel
   const chunks=apples.map(a=>a.chunks.map(({blocks,bottom,start})=>({blocks,bottom,age:(now-start)/1000})))
   const msg=JSON.stringify({chunks,scraps:[...scraps.values()],players:snapshots,ages:apples.map(a=>a.detached?(Date.now()-a.detached)/1000:null),gone:apples.map(a=>[...a.gone])})

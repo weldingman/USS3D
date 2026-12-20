@@ -148,3 +148,35 @@ test('Space releases the swing once and ignores key repeats',()=>{
   assert.deepEqual(sent,['stop','release'])
   players.clear()
 })
+
+test('flight preview matches live apple catches and ground landings without changing launch speed',()=>{
+  const {context,p}=setupControls()
+  const {grove,ends,launchPoint,fruitCenter}=context.World
+  const snapshot={ages:grove.flatMap(()=>ends.map(()=>null)),gone:grove.flatMap(()=>ends.map(()=>[]))}
+  const source=4
+  const start=[0,11,0]
+  const x=launchPoint(source,start)
+  const target=fruitCenter(0)
+  const speed=target.map((v,k)=>(v-x[k]-(k===1?267.5:0)))
+  for(const sign of [1,-1]){
+    const velocity=[sign*speed[0],speed[1],speed[2]]
+    const player={apple:source,pos:start,hanging:8,launchVelocity:velocity}
+    context.snapshot=snapshot
+    context.launcher=player
+    const result=vm.runInContext('flightPreview(launcher,snapshot)',context)
+    assert.equal(result.apple,sign===1?0:-1)
+    assert.ok(result.path.length>5)
+    assert.deepEqual(result.path[0],x)
+    p.body.x=x.slice()
+    p.flight={source,velocity:velocity.slice()}
+    p.apple=-1
+    for(let i=0;i<60&&p.flight;i++)tick()
+    assert.equal(p.body.peel??-1,result.apple)
+    if(sign===-1)assert.deepEqual(result.path.at(-1),p.body.x)
+    assert.equal(velocity[1],speed[1])
+    leave(p);command(p,'surface');command(p,'down')
+  }
+  context.launcher.hanging=0
+  assert.equal(vm.runInContext('flightPreview(launcher,snapshot)',context),null)
+  players.clear()
+})

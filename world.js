@@ -110,6 +110,23 @@ const joints=nodes.map(([x,y,z],i)=>{
     next.forward=unit(plus(forward,plus(n,next.n,1),-dot(forward,next.n)/(1+dot(n,next.n))))
     return next
   }
-  return {grove,anchors,core,groundY,flightTime,landingTime,fruitCenter,onPeel,pickBlock,joints,radii,attach,crawl,bark,nodes,ends,points,cells,key,shape,dirs,route}
+  function launchPoint(source,point){
+    const origin=grove[Math.floor(source/ends.length)],center=fruitCenter(source)
+    return point.map((v,k)=>origin[k]+center[k]+v*10-(k===1?28:0))
+  }
+  // Both the preview and live flight advance in the same 10 ms increments.
+  function flightStep(x,velocity,source,available){
+    for(let k=0;k<3;k++)x[k]+=velocity[k]*.01
+    x[1]+=.5*535*.01*.01
+    velocity[1]+=535*.01
+    for(let i=0;i<grove.length*ends.length;i++){
+      if(i===source||!available(i))continue
+      const origin=grove[Math.floor(i/ends.length)],center=fruitCenter(i)
+      const offset=x.map((v,k)=>v-origin[k]-center[k])
+      if(Math.hypot(...offset.map((v,k)=>v/axes[k]))<=1)return {apple:i,offset}
+    }
+    if(x[1]>=290){x[1]=290;return {apple:-1}}
+  }
+  return {launchPoint,flightStep,grove,anchors,core,groundY,flightTime,landingTime,fruitCenter,onPeel,pickBlock,joints,radii,attach,crawl,bark,nodes,ends,points,cells,key,shape,dirs,route}
 })()
 if(typeof module!=='undefined')module.exports=World

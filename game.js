@@ -37,6 +37,7 @@ function connect(){
     const oldSkin=me?.body?.peel
     const previous=me?.apple
     me=state.players.find(p=>p.id===id)
+    preview=flightPreview(me,state)
     if(me.duel){
       const {won,other,gain}=me.duel
       const notice=el('duel')
@@ -377,6 +378,47 @@ function chunkGone(chunk){
   const present=new Set(chunk.blocks)
   return new Set(cells.filter(k=>!present.has(k)))
 }
+let preview=null
+function flightPreview(player,snapshot){
+  const source=player.apple
+  if(!player.hanging||!player.launchVelocity||snapshot.ages[source]!==null)return null
+  const x=World.launchPoint(source,player.pos)
+  const velocity=player.launchVelocity.slice()
+  const path=[x.slice()]
+  const available=i=>snapshot.ages[i]===null&&snapshot.gone[i].length<cells.length
+  for(let step=1;step<=800;step++){
+    const hit=World.flightStep(x,velocity,source,available)
+    if(hit||step%3===0)path.push(x.slice())
+    if(hit)return {path,apple:hit.apple}
+  }
+  return null
+}
+function drawFlightPreview(ctx,project,scale=1){
+  if(!preview)return
+  const color=preview.apple>=0?'#64ffd0':'#ffce60'
+  ctx.save()
+  ctx.lineCap='round'
+  ctx.beginPath()
+  let end=null
+  for(const point of preview.path){
+    const p=project(point)
+    if(p){
+      if(end)ctx.lineTo(p[0],p[1])
+      else ctx.moveTo(p[0],p[1])
+    }
+    end=p
+  }
+  ctx.setLineDash([.1/scale,11/scale])
+  ctx.strokeStyle='#071326cc';ctx.lineWidth=6/scale;ctx.stroke()
+  ctx.strokeStyle=color;ctx.lineWidth=3.5/scale;ctx.stroke()
+  if(end){
+    ctx.setLineDash([])
+    ctx.beginPath();ctx.arc(end[0],end[1],8/scale,0,TWO_PI)
+    ctx.strokeStyle='#071326';ctx.lineWidth=5/scale;ctx.stroke()
+    ctx.strokeStyle=color;ctx.lineWidth=2.5/scale;ctx.stroke()
+  }
+  ctx.restore()
+}
 function orchard(){
   if(!treeMesh.length)makeTree()
   const ctx=drawingContext,queue=[]
@@ -447,6 +489,7 @@ function orchard(){
     ctx.stroke()
   }
   ctx.restore()
+  drawFlightPreview(ctx,p=>project(delta3(p,grove[me.tree])),unit)
   for(const p of state.players.filter(p=>p.tree===me.tree&&(!p.body?.ground||p.flight)&&(p.apple<0||p.hanging||flying(p.apple))).sort((a,b)=>(a.id===id)-(b.id===id))){
     const a=screen[p.node],b=screen[p.path[0]]||a
     const pos=p.body?.x
@@ -934,6 +977,13 @@ function drawFPV(){
     ctx.stroke()
   }
   ctx.restore()
+  if(preview){
+    const origin=World.launchPoint(me.apple,[0,0,0])
+    drawFlightPreview(ctx,p=>{
+      const v=camera(delta3(p,origin).map(n=>n/10))
+      return v[2]>.18?screen(v):null
+    })
+  }
   for(const {player,v,radius} of tags){
     const [x,y]=screen(v)
     nameTag(player,x,y-radius*lens/v[2]-16)
