@@ -103,11 +103,13 @@ test('walk from fallen apple to another apple and climb the trunk',()=>{
   const [x,,z]=p.body.x,[a,,b]=p.body.forward
   const [u,,v]=fruitCenter(4)
   const angle=Math.atan2(-b*(u-x)+a*(v-z),a*(u-x)+b*(v-z))
-  for(let i=0;i<60&&p.body.ground;i++){
+  for(let i=0;i<60&&p.body?.ground;i++){
     command(p,'m'+Math.round(1000*Math.cos(angle))+','+Math.round(1000*Math.sin(angle)))
     tick()
   }
-  assert.equal(p.body.peel,4)
+  assert.equal(p.apple,4)
+  assert.equal(p.pos[1],6)
+  assert.equal(p.score,10)
   command(p,'ground')
   for(let i=0;i<60&&p.body.ground;i++){command(p,'m1000,0');tick()}
   assert.equal(p.body.limb,1)
@@ -643,4 +645,42 @@ test('apple countdown accelerates only on fresh bites and drops the fruit even a
   growApples(a.detached+45000)
   assert.equal(apples[0].fallAt,0)
   assert.equal(apples[0].eaten,0)
+})
+
+test('ground contact bites only the supporting block and moving down exits to grass',()=>{
+  const {apples}=require('./server')
+  const {fruitCenter,cells}=require('./world')
+  const a=apples[3]
+  a.detached=Date.now()-4000
+  const [x,,z]=fruitCenter(3)
+  const p=groundPlayer(0,x-45,z,[1,0,0])
+  command(p,'m1000,0');tick()
+  assert.equal(p.apple,-1)
+  assert.equal(p.score,0)
+  tick()
+  assert.equal(p.apple,3)
+  assert.deepEqual(p.pos,[-1,6,0])
+  assert.equal(p.score,10)
+  assert.equal(p.length,4)
+  assert.equal(a.fallAt,0)
+  p.last=0;command(p,'d1')
+  assert.equal(p.body.ground,true)
+  assert.equal(p.apple,-1)
+  for(const k of cells)if(k.split(',')[1]==='6')a.gone.add(k)
+  p.body.x=[x-38,290,z];p.body.forward=[1,0,0]
+  command(p,'m1000,0');tick()
+  assert.equal(p.apple,3)
+  assert.deepEqual(p.pos,[-2,5,0])
+  assert.equal(p.score,20)
+  command(p,'ground')
+  assert.equal(p.body.ground,true)
+  players.clear()
+})
+
+test('fruit sway intensifies at the same phase as its deadline approaches',()=>{
+  const {fruitRock}=require('./world')
+  const now=1000
+  assert.deepEqual(fruitRock(0,now,0),[0,0,0])
+  const amplitudes=[120,45,10,1].map(s=>Math.hypot(...fruitRock(0,now,now+s*1000)))
+  assert.ok(amplitudes.every((n,i)=>!i||n>amplitudes[i-1]))
 })

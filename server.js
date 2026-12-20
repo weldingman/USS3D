@@ -9,7 +9,7 @@ const server = http.createServer((req,res)=>{
   fs.createReadStream(__dirname+'/'+path).pipe(res)
 })
 const wss = new WebSocketServer({server,maxPayload:256})
-const {launchPoint,flightStep,grove,anchors,core,groundY,landingTime,fruitCenter,onPeel,pickBlock,joints,attach,crawl,nodes,ends,cells,shape,key,dirs,route,points}=require('./world')
+const {bottomLayer,fruitRock,launchPoint,flightStep,grove,anchors,core,groundY,landingTime,fruitCenter,onPeel,pickBlock,joints,attach,crawl,nodes,ends,cells,shape,key,dirs,route,points}=require('./world')
 const players=new Map()
 const slots=grove.length*ends.length
 const growTime=45000
@@ -61,6 +61,7 @@ function releaseChunks(a){
 }
 function detachApple(i,now){
   const a=apples[i]
+  a.releaseOffset=fruitRock(i,now,a.fallAt)
   a.detached=now
   a.fallAt=0
   for(const rider of players.values())if(rider.body?.peel===i)rider.walk=0
@@ -120,7 +121,7 @@ function grip(a,[x,y,z]){
 function settle(p){
   const a=apples[p.apple]
   const [x,y,z]=p.pos
-  if(solid(a,x,y+1,z)||(!p.hanging&&!p.falling&&grip(a,p.pos))){
+  if((a.detached&&y>=bottomLayer(a.gone))||solid(a,x,y+1,z)||(!p.hanging&&!p.falling&&grip(a,p.pos))){
     p.hanging=0
     p.falling=false
     return
@@ -141,7 +142,7 @@ function settle(p){
   }
   // Swing only the free portion down. Stop at a shelf of uneaten blocks.
   let free=0
-  const floor=a.detached?6:3+Math.floor((290-fruitCenter(p.apple)[1]-2)/10)
+  const floor=a.detached?bottomLayer(a.gone):3+Math.floor((290-fruitCenter(p.apple)[1]-2)/10)
   while(free<span&&v+free<floor&&!solid(a,u,v+free+1,w))free++
   p.hanging=free===span?anchor+1:0
   p.falling=false
@@ -150,6 +151,10 @@ function settle(p){
   for(let i=0;i<anchor;i++)p.links[i]=[u,v+Math.max(0,free-i-1),w]
 }
 // Two angular coordinates in the horizontal plane, measured from vertical.
+function rockingCenter(i,now){
+  const shift=fruitRock(i,now,apples[i].fallAt)
+  return fruitCenter(i).map((v,k)=>v+shift[k])
+}
 function swing(p,now){
   const s=swings.get(p)
   if(!s)return
@@ -157,12 +162,12 @@ function swing(p,now){
   const pivot=p.links[p.hanging-1]
   const length=p.pos[1]-pivot[1]
   if(length<=0)return
-  const origin=fruitCenter(p.apple)
+  const origin=rockingCenter(p.apple,now)
   const targets=[]
   for(let slot=0;slot<ends.length;slot++){
     const i=p.tree*ends.length+slot
     if(i===p.apple||apples[i].detached||apples[i].reset)continue
-    targets.push([i,fruitCenter(i)])
+    targets.push([i,rockingCenter(i,now)])
   }
   // Substeps keep a fast swing from passing through a peel between snapshots.
   let previousHead
@@ -203,9 +208,10 @@ function releaseSwing(p){
   const source=p.apple
   if(!p.hanging||source<0||apples[source].detached)return
   const velocity=swings.get(p)?.velocity||[0,0,0]
-  const x=launchPoint(source,p.pos),links=p.links.map(v=>launchPoint(source,v))
+  const shift=fruitRock(source,Date.now(),apples[source].fallAt)
+  const x=launchPoint(source,p.pos,shift),links=p.links.map(v=>launchPoint(source,v,shift))
   leave(p,true)
-  p.flight={source,velocity}
+  p.flight={source,velocity,time:Date.now()}
   p.body={ground:true,x,n:[0,-1,0],forward:[0,0,-1]}
   p.tailSpace='orchard'
   p.tailHead=x.slice()
@@ -216,7 +222,8 @@ function fly(p){
   const x=p.body.x
   const available=i=>!apples[i].detached&&!apples[i].reset
   for(let step=0;step<9;step++){
-    const hit=flightStep(x,velocity,source,available)
+    p.flight.time=(p.flight.time??Date.now())+10
+    const hit=flightStep(x,velocity,source,available,i=>apples[i].fallAt?fruitRock(i,p.flight.time,apples[i].fallAt):null)
     if(hit){
       if(hit.apple>=0){land(p,hit.apple,hit.offset);return}
       traceTail(p)
@@ -292,8 +299,21 @@ function groundStep(p){
     const [ox,,oz]=grove[treeOf(i)]
     const [u,,v]=fruitCenter(i)
     const dx=x-u-ox,dz=z-v-oz
-    if(Math.hypot(dx,dz)<44){
-      land(p,i,[dx,5,dz])
+    if(Math.hypot(dx,dz)>48)continue
+    const gone=apples[i].gone,bottom=bottomLayer(gone)
+    // Only the remaining bottom faces touch the meadow. Allow walking
+    // under the overhang until the head actually reaches one of them.
+    for(const block of fruitBlocks){
+      if(block.y!==bottom||gone.has(block.k))continue
+      const gapX=Math.max(0,Math.abs(dx-block.x)-5)
+      const gapZ=Math.max(0,Math.abs(dz-block.z)-5)
+      if(Math.hypot(gapX,gapZ)>6)continue
+      leave(p)
+      p.tree=treeOf(i)
+      p.node=ends[i%ends.length]
+      p.apple=i
+      p.last=Date.now()
+      bite(p,[block.x/10,bottom,block.z/10])
       return true
     }
   }
@@ -322,7 +342,7 @@ function dropLinks(space,color,links){
   const id=nextScrap++
   if(space.startsWith('skin')){
     const i=Number(space.slice(4)),origin=grove[treeOf(i)]
-    const dy=apples[i].detached?groundY-fruitCenter(i)[1]:0
+    const dy=apples[i].detached?groundY-2+(6-bottomLayer(apples[i].gone))*10-fruitCenter(i)[1]:0
     links=links.map(([x,y,z])=>[x+origin[0],y+dy,z+origin[2]])
     space='orchard'
   }
@@ -551,6 +571,10 @@ function command(p,s){
       return
     }
     const outside=!shape.has(key(...pos))
+    if(s==='d1'&&apples[p.apple].detached&&p.pos[1]>=bottomLayer(apples[p.apple].gone)){
+      toGround(p,p.apple)
+      return
+    }
     if(s==='d1'&&fruitCenter(p.apple)[1]+2+(pos[1]-3)*10>290)return
     if(outside&&!shape.has(key(...p.pos))&&s!=='d1')return
     if(outside||apples[p.apple].gone.has(key(...pos))){
@@ -850,9 +874,10 @@ function tick(){
   const timers=apples.slice(0,slots).map(a=>{
     if(!a.fallAt||a.detached||a.reset)return null
     const left=Math.max(0,a.fallAt-now)
-    return {seconds:Math.ceil(left/1000),progress:left*fallRate(a.eaten)/fallDelay}
+    return {deadline:a.fallAt,seconds:Math.ceil(left/1000),progress:left*fallRate(a.eaten)/fallDelay}
   })
-  const msg=JSON.stringify({timers,growth,hedgehogs,chunks,scraps:[...scraps.values()],players:snapshots,ages:apples.map(a=>a.detached?(Date.now()-a.detached)/1000:null),gone:apples.map(a=>[...a.gone])})
+  const releaseOffsets=apples.slice(0,slots).map(a=>a.releaseOffset)
+  const msg=JSON.stringify({now,releaseOffsets,timers,growth,hedgehogs,chunks,scraps:[...scraps.values()],players:snapshots,ages:apples.map(a=>a.detached?(Date.now()-a.detached)/1000:null),gone:apples.map(a=>[...a.gone])})
   for(const ws of wss.clients)if(ws.readyState===1&&ws.bufferedAmount<65536)ws.send(msg)
 }
 if(require.main===module){

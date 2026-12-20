@@ -130,7 +130,7 @@ function connect(){
     }
     if(me.body?.ground){
       el('mode').textContent='MAAPIND'
-      el('hint').textContent=fpv?'WASD · liigu õuna või tüve vastu, et ronida · R suunab vaate puule':'B · liigu maapinnal ussi vaates'
+      el('hint').textContent=fpv?'Liigu vastu õuna alumist plokki, et süüa · Tüvelt saad üles ronida':'B · liigu maapinnal ussi vaates'
     }
     if(i>=0)el('mode').textContent+=(state.ages[i]===null?' · KINNITUS '+World.anchors.filter(k=>!state.gone[i].includes(k)).length+'/3':flying(i)?' · KUKUB':' · MAAS')
     if(fpv&&i<0)el('hint').textContent+=' · Saba söömiseks puuduta seda peaga'
@@ -349,7 +349,11 @@ function makeTree(){
     const t=i*PI/4
     branch([0,249,0],[cos(t)*115,290,sin(t)*115],20,3)
   }
-  for(const n of ends)branch(joints[n],add3(joints[n],[0,46,0]),3,2)
+  for(const [slot,n] of ends.entries()){
+    const close=treeMesh.length,far=distantMesh.length
+    branch(joints[n],add3(joints[n],[0,46,0]),3,2)
+    for(const part of [...treeMesh.slice(close),...distantMesh.slice(far)])part.stem=slot
+  }
   distantMesh.push(...treeMesh.filter(p=>p.leaf))
   for(const part of new Set([...treeMesh,...distantMesh])){
     const c=[0,1,2].map(i=>part.poly.reduce((sum,p)=>sum+p[i],0)/part.poly.length)
@@ -367,8 +371,19 @@ function sway([x,y,z]){
   const tip=Math.sin(t*1.56-x*.006+z*.004)
   return [x+8*h*h*wave+4*reach*tip,y+3*reach*tip,z+4*h*h*Math.sin(t*.92)+2*reach*wave]
 }
-function windMesh(part){
+function rock(i){
+  return World.fruitRock(i,state.now+performance.now()-state.received,state.timers?.[i]?.deadline)
+}
+function windMesh(part,tree=me.tree){
   const poly=part.poly.map(sway)
+  if(part.stem!==undefined){
+    const shift=rock(tree*ends.length+part.stem)
+    const top=joints[ends[part.stem]][1]
+    for(const [i,v] of poly.entries()){
+      const weight=Math.min(1,(part.poly[i][1]-top)/36)
+      for(let j=0;j<3;j++)v[j]+=weight*shift[j]
+    }
+  }
   if(part.leaf){
     const [x,,z]=part.poly[0]
     const phase=breezeTime*3.4+x*.044-z*.023
@@ -386,12 +401,13 @@ function flying(i){
 }
 function appleOffset(i){
   const n=ends[i%ends.length],age=state.ages[i]
-  if(age===null)return delta3(sway(joints[n]),joints[n])
+  if(age===null)return add3(delta3(sway(joints[n]),joints[n]),rock(i))
   const t=age+(performance.now()-state.received)/1000
-  const flight=World.flightTime(i),height=World.groundY-World.fruitCenter(i)[1]
+  const flight=World.flightTime(i),height=World.groundY-2+(6-World.bottomLayer(new Set(state.gone[i])))*10-World.fruitCenter(i)[1]
   const bounce=Math.max(0,Math.min(1,(t-flight)/(.36*flight)))
   const y=t<flight?height*(t/flight)**2:height*(1-.0324*4*bounce*(1-bounce))
-  return [0,y,0]
+  const shift=state.releaseOffsets?.[i]||[0,0,0]
+  return mix3(shift,[0,0,0],Math.min(1,t/flight)).map((v,k)=>k===1?v+y:v)
 }
 // Fragments use their own bottom face and no longer follow the moving stem.
 function chunkOffset(i,chunk){
@@ -407,12 +423,12 @@ let preview=null
 function flightPreview(player,snapshot){
   const source=player.apple
   if(!player.hanging||!player.launchVelocity||snapshot.ages[source]!==null)return null
-  const x=World.launchPoint(source,player.pos)
+  const x=World.launchPoint(source,player.pos,World.fruitRock(source,snapshot.now,snapshot.timers?.[source]?.deadline))
   const velocity=player.launchVelocity.slice()
   const path=[x.slice()]
   const available=i=>snapshot.ages[i]===null&&snapshot.gone[i].length<cells.length
   for(let step=1;step<=800;step++){
-    const hit=World.flightStep(x,velocity,source,available)
+    const hit=World.flightStep(x,velocity,source,available,i=>snapshot.timers?.[i]?World.fruitRock(i,snapshot.now+step*10,snapshot.timers[i].deadline):null)
     if(hit||step%3===0)path.push(x.slice())
     if(hit)return {path,apple:hit.apple}
   }
@@ -684,6 +700,8 @@ const dot3=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2]
 const delta3=(a,b)=>a.map((v,i)=>v-b[i])
 function exits(){
   if(me.apple>=0)return dirs.map((v,i)=>{
+    if(i===1&&state.ages?.[me.apple]!=null&&me.pos[1]>=World.bottomLayer(new Set(state.gone[me.apple])))
+      return {v,cmd:'d1',label:'Maapinnale'}
     const k=key(...add3(me.pos,v))
     const outside=shape.has(key(...me.pos))||i===1?'Õhk':'Piir'
     const label=me.hanging&&i===3?'Roni üles':!shape.has(k)?outside:state.gone[me.apple].includes(k)?'Tühi käik':'Söö'
@@ -967,7 +985,7 @@ function drawFPV(){
       if(skin===undefined){
         for(const part of (distance>400?distantMesh:treeMesh)){
           if(part.twig||!visible(add3(part.center,shift),part.radius))continue
-          const poly=windMesh(part).map(p=>add3(p,shift))
+          const poly=windMesh(part,index).map(p=>add3(p,shift))
           surface(poly,part.leaf||['#ad613a','#874427','#c77c46'][part.wood])
         }
       }
@@ -1000,7 +1018,7 @@ function drawFPV(){
       for(let slot=0;slot<ends.length;slot++){
         const i=me.tree*ends.length+slot
         if(i===me.apple||state.ages[i]!==null||state.gone[i].length===cells.length)continue
-        const center=delta3(World.fruitCenter(i),here).map((v,k)=>v/10+(k===1?3:0))
+        const center=delta3(add3(World.fruitCenter(i),rock(i)),add3(here,rock(me.apple))).map((v,k)=>v/10+(k===1?3:0))
         if(visible(center,5))fruit(i,center,1)
       }
       for(const part of distantMesh){
@@ -1033,7 +1051,7 @@ function drawFPV(){
     return v[2]>near&&v[2]<510?screen(v):null
   })
   if(preview){
-    const origin=World.launchPoint(me.apple,[0,0,0])
+    const origin=World.launchPoint(me.apple,[0,0,0],rock(me.apple))
     drawFlightPreview(ctx,p=>{
       const v=camera(delta3(p,origin).map(n=>n/10))
       return v[2]>.18?screen(v):null

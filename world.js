@@ -110,23 +110,36 @@ const joints=nodes.map(([x,y,z],i)=>{
     next.forward=unit(plus(forward,plus(n,next.n,1),-dot(forward,next.n)/(1+dot(n,next.n))))
     return next
   }
-  function launchPoint(source,point){
+  const bottomFirst=blocks.slice().sort((a,b)=>b.pos[1]-a.pos[1])
+  function bottomLayer(gone){
+    return bottomFirst.find(block=>!gone.has(block.k))?.pos[1]??6
+  }
+  function fruitRock(i,time,deadline){
+    if(!deadline)return [0,0,0]
+    const remaining=Math.max(0,(deadline-time)/1000)
+    const amplitude=.035+.49/(1+remaining/14)
+    const phase=time*.0036+i*2.4
+    const angle=Math.sin(phase)*amplitude,reach=38*Math.sin(angle)
+    return [reach*Math.cos(i*1.7),38*(Math.cos(angle)-1),reach*Math.sin(i*1.7)]
+  }
+  function launchPoint(source,point,shift=[0,0,0]){
     const origin=grove[Math.floor(source/ends.length)],center=fruitCenter(source)
-    return point.map((v,k)=>origin[k]+center[k]+v*10-(k===1?28:0))
+    return point.map((v,k)=>origin[k]+center[k]+shift[k]+v*10-(k===1?28:0))
   }
   // Both the preview and live flight advance in the same 10 ms increments.
-  function flightStep(x,velocity,source,available){
+  function flightStep(x,velocity,source,available,rockAt){
     for(let k=0;k<3;k++)x[k]+=velocity[k]*.01
     x[1]+=.5*535*.01*.01
     velocity[1]+=535*.01
     for(let i=0;i<grove.length*ends.length;i++){
       if(i===source||!available(i))continue
       const origin=grove[Math.floor(i/ends.length)],center=fruitCenter(i)
-      const offset=x.map((v,k)=>v-origin[k]-center[k])
+      const movement=rockAt?.(i)
+      const offset=x.map((v,k)=>v-origin[k]-center[k]-(movement?.[k]||0))
       if(Math.hypot(...offset.map((v,k)=>v/axes[k]))<=1)return {apple:i,offset}
     }
     if(x[1]>=290){x[1]=290;return {apple:-1}}
   }
-  return {launchPoint,flightStep,grove,anchors,core,groundY,flightTime,landingTime,fruitCenter,onPeel,pickBlock,joints,radii,attach,crawl,bark,nodes,ends,points,cells,key,shape,dirs,route}
+  return {bottomLayer,fruitRock,launchPoint,flightStep,grove,anchors,core,groundY,flightTime,landingTime,fruitCenter,onPeel,pickBlock,joints,radii,attach,crawl,bark,nodes,ends,points,cells,key,shape,dirs,route}
 })()
 if(typeof module!=='undefined')module.exports=World
