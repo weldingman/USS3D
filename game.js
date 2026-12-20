@@ -343,6 +343,16 @@ function appleOffset(i){
   const y=t<flight?height*(t/flight)**2:height*(1-.0324*4*bounce*(1-bounce))
   return [0,y,0]
 }
+// Fragments use their own bottom face and no longer follow the moving stem.
+function chunkOffset(i,chunk){
+  const age=Math.max(0,chunk.age+(performance.now()-state.received)/1000)
+  const floor=290-(chunk.bottom-3)*10-5
+  return [0,Math.min(floor-World.fruitCenter(i)[1]-2,267.5*age*age),0]
+}
+function chunkGone(chunk){
+  const present=new Set(chunk.blocks)
+  return new Set(cells.filter(k=>!present.has(k)))
+}
 function orchard(){
   if(!treeMesh.length)makeTree()
   const ctx=drawingContext,queue=[]
@@ -371,6 +381,12 @@ function orchard(){
     const center=add3(add3(joints[n],[0,67,0]),appleOffset(i))
     const [x,y,z]=project(center)
     targets.push({x,y,z,r:43,id:n,fruit:true,ground:state.ages[i]!==null})
+    drawApple(center,gone)
+    for(const chunk of state.chunks?.[i]||[]){
+      drawApple(add3(add3(joints[n],[0,67,0]),chunkOffset(i,chunk)),chunkGone(chunk))
+    }
+  })
+  function drawApple(center,gone){
     for(const v of voxels){
       if(gone.has(v.k))continue
       const p=project(add3(center,[v.x*10,(v.y-3)*10,v.z*10]))
@@ -382,7 +398,7 @@ function orchard(){
         face(sides[f.i].map(j=>add3(p,offsets[j])),'rgb('+rgb.map(t=>Math.round(t*l)).join(',')+')')
       }
     }
-  })
+  }
   for(let i=0;i<screen.length;i++){
     const [x,y,z]=screen[i]
     targets.push({x,y,z,r:24,id:i})
@@ -449,9 +465,14 @@ function insideApple(){
     return {i,z,light:.77+.18*z-.26*y-.13*x}
   }).filter(f=>f.z>.0001)
   const blocks=[]
+  const fallingBlocks=new Map()
+  for(const chunk of state.chunks?.[me.apple]||[]){
+    const dy=(chunkOffset(me.apple,chunk)[1]-appleOffset(me.apple)[1])/10
+    if(dy<12)for(const k of chunk.blocks)fallingBlocks.set(k,dy)
+  }
   for(const v of voxels){
-    if(gone.has(v.k)||mode===2&&v.z!==me.pos[2])continue
-    const [x,y,z]=projectCell([v.x,v.y,v.z])
+    if((gone.has(v.k)&&!fallingBlocks.has(v.k))||mode===2&&v.z!==me.pos[2])continue
+    const [x,y,z]=projectCell([v.x,v.y+(fallingBlocks.get(v.k)||0),v.z])
     const near=dist(x,y,head[0],head[1])/cell
     const fade=z>head[2]+2 && near<1.46
     const alpha=fade?.10:mode===1?(v.z===me.pos[2]?.84:.105):1
@@ -761,8 +782,8 @@ function drawFPV(){
     if(cut.length<3)return
     queue.push({paint,edge,z:cut.reduce((s,p)=>s+p[2],0)/cut.length,poly:cut.map(screen)})
   }
-  function fruit(i,center,size){
-    const gone=new Set(state.gone[i])
+  function fruit(i,center,size,chunk=null){
+    const gone=chunk?chunkGone(chunk):new Set(state.gone[i])
     for(const v of voxels){
       if(gone.has(v.k))continue
       const p=add3(center,[v.x*size,(v.y-3)*size,v.z*size])
@@ -771,7 +792,7 @@ function drawFPV(){
         if(dot3(rel,d)<size*.5)return
         const k=key(...add3([v.x,v.y,v.z],d))
         if(shape.has(k)&&!gone.has(k))return
-        const selected=skin===i&&targetBlock?.k===v.k
+        const selected=!chunk&&skin===i&&targetBlock?.k===v.k
         const rgb=selected?[87,255,177]:state.ages[i]===null&&World.core.includes(v.k)?[201,122,55]:state.ages[i]===null&&World.anchors.includes(v.k)?[255,160,20]:v.skin?[239,57,71]:[255,191,94]
         const shade=[.91,.73,.77,1,.85,.97][j]
         surface(sides[j].map(k=>add3(p,corners[k].map(t=>t*size*.5))),
@@ -782,7 +803,7 @@ function drawFPV(){
   const tags=[]
   const origin=originForTail(skin)
   for(const piece of state.scraps||[]){
-    if(piece.space===tailSpace(me))drawPiece(piece,origin,surface,(p,r)=>visible(p,r)&&camera(p)[2]<950)
+    if(piece.space===tailSpace(me)||tree&&piece.space==='orchard')drawPiece(piece,origin,surface,(p,r)=>visible(p,r)&&camera(p)[2]<950)
   }
   for(const player of state.players){
     if(player.apple!==me.apple)continue
@@ -812,8 +833,13 @@ function drawFPV(){
         const i=index*ends.length+slot
         const offset=skin===undefined?appleOffset(i):delta3(appleOffset(i),appleOffset(skin))
         const center=add3(add3(add3(joints[n],shift),[0,67,0]),offset)
+        const chunks=state.chunks?.[i]||[]
+        for(const chunk of chunks){
+          const pos=add3(center,delta3(chunkOffset(i,chunk),appleOffset(i)))
+          if(visible(pos,50))fruit(i,pos,10,chunk)
+        }
         if(!visible(center,50)||state.gone[i].length===cells.length)return
-        if(Math.hypot(...delta3(center,eye))>370){
+        if(!chunks.length&&Math.hypot(...delta3(center,eye))>370){
           const ring=Array.from({length:10},(_,k)=>{
             const a=k*TWO_PI/10
             return center.map((v,j)=>v+30*cos(a)*axes[0][j]+32*sin(a)*axes[1][j])
@@ -822,7 +848,13 @@ function drawFPV(){
         }else fruit(i,center,10)
       })
     }
-  }else fruit(me.apple,[0,3,0],1)
+  }else{
+    fruit(me.apple,[0,3,0],1)
+    for(const chunk of state.chunks?.[me.apple]||[]){
+      const offset=delta3(chunkOffset(me.apple,chunk),appleOffset(me.apple))
+      fruit(me.apple,add3([0,3,0],offset.map(v=>v/10)),1,chunk)
+    }
+  }
   const ctx=drawingContext
   ctx.save()
   if(me.body?.ground)drawMeadow(ctx,eye,axes,lens)

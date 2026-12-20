@@ -9,9 +9,9 @@ const server = http.createServer((req,res)=>{
   fs.createReadStream(__dirname+'/'+path).pipe(res)
 })
 const wss = new WebSocketServer({server,maxPayload:256})
-const {grove,anchors,core,landingTime,fruitCenter,onPeel,pickBlock,joints,attach,crawl,nodes,ends,cells,shape,key,dirs,route,points}=require('./world')
+const {grove,anchors,core,groundY,landingTime,fruitCenter,onPeel,pickBlock,joints,attach,crawl,nodes,ends,cells,shape,key,dirs,route,points}=require('./world')
 const players=new Map()
-const apples=grove.flatMap(()=>ends).map(()=>({gone:new Set(),reset:0,detached:0}))
+const apples=grove.flatMap(()=>ends).map(()=>({gone:new Set(),chunks:[],reset:0,detached:0}))
 function appleAt(p,node){
   const slot=ends.indexOf(node)
   return slot<0?-1:p.tree*ends.length+slot
@@ -27,6 +27,27 @@ function leave(p,fall=false){
   p.body=null
   p.walk=0
 }
+// A face-connected component hangs only while it reaches a stem support.
+function releaseChunks(a){
+  const remaining=new Set(cells.filter(k=>!a.gone.has(k)))
+  while(remaining.size){
+    const first=remaining.values().next().value
+    remaining.delete(first)
+    const blocks=[first]
+    let bottom=0
+    for(const k of blocks){
+      const [x,y,z]=k.split(',').map(Number)
+      bottom=Math.max(bottom,y)
+      for(const [u,v,w] of dirs){
+        const neighbor=key(x+u,y+v,z+w)
+        if(remaining.delete(neighbor))blocks.push(neighbor)
+      }
+    }
+    if(blocks.some(k=>anchors.includes(k)))continue
+    for(const k of blocks)a.gone.add(k)
+    a.chunks.push({blocks,bottom,start:Date.now()})
+  }
+}
 function bite(p,pos){
   const a=apples[p.apple]
   if(a.gone.has(key(...pos)))return
@@ -39,6 +60,7 @@ function bite(p,pos){
     a.detached=Date.now()
     for(const rider of players.values())if(rider.body?.peel===p.apple)rider.walk=0
   }
+  if(!a.detached)releaseChunks(a)
   if(a.gone.size===cells.length){
     a.reset=Date.now()+15000
     const finished=p.apple; for(const other of players.values())if(other.apple===finished||other.body?.peel===finished){
@@ -125,7 +147,44 @@ let nextScrap=1
 function dropLinks(space,color,links){
   if(!links.length)return
   const id=nextScrap++
-  scraps.set(id,{id,space,color,links:links.map(v=>v.slice())})
+  if(space.startsWith('skin')){
+    const i=Number(space.slice(4)),origin=grove[Math.floor(i/ends.length)]
+    const dy=apples[i].detached?groundY-fruitCenter(i)[1]:0
+    links=links.map(([x,y,z])=>[x+origin[0],y+dy,z+origin[2]])
+    space='orchard'
+  }
+  const piece={id,space,color,links:links.map(v=>v.slice())}
+  scraps.set(id,piece)
+  if(space!=='orchard'||links.every(v=>v[1]===290))return
+  // Lay steep sections out along the ground instead of stacking their links.
+  const floor=[]
+  let ux=1,uz=0
+  for(const [i,[x,y,z]] of links.entries()){
+    if(!i){floor.push([x,290,z]);continue}
+    const [a,b,c]=links[i-1],horizontal=Math.hypot(x-a,z-c)
+    if(horizontal>.1){ux=(x-a)/horizontal;uz=(z-c)/horizontal}
+    const length=Math.min(8,Math.hypot(horizontal,y-b))
+    const prev=floor[i-1]
+    floor.push([prev[0]+ux*length,290,prev[2]+uz*length])
+  }
+  // Keep the entire strand together when it lands against the trunk.
+  for(const [x,,z] of grove){
+    const near=floor.find(([u,,v])=>Math.hypot(u-x,v-z)<60)
+    if(!near)continue
+    const d=Math.hypot(near[0]-x,near[2]-z)
+    const nx=d?(near[0]-x)/d:1,nz=d?(near[2]-z)/d:0
+    const shift=60-Math.min(...floor.map(([u,,v])=>(u-x)*nx+(v-z)*nz))
+    for(const v of floor){v[0]+=nx*shift;v[2]+=nz*shift}
+  }
+  falls.set(piece,{from:piece.links,floor,start:Date.now(),height:Math.max(1,...links.map(v=>290-v[1]))})
+}
+const falls=new Map()
+function updateFalls(now){
+  for(const [piece,{from,floor,start,height}] of falls){
+    const t=Math.min(1,267.5*((now-start)/1000)**2/height)
+    piece.links=t===1?floor:from.map((v,i)=>v.map((n,j)=>n+(floor[i][j]-n)*t))
+    if(t===1)falls.delete(piece)
+  }
 }
 // Sweep the head between snapshots. A ground step can cross several links.
 const lastHeads=new WeakMap()
@@ -196,6 +255,7 @@ function eatOnContact(p,blocked,now){
   const radius=inside?.4:skin?3.4:7.5
   let hit=null
   function scan(source,loose){
+    if(loose&&falls.has(source))return
     if(!loose&&(blocked.has(source)||source.safeUntil>now))return
     if((loose?source.space:source.tailSpace)!==space)return
     for(let i=source===p?2:0;i<source.links.length;i++){
@@ -398,8 +458,9 @@ function traceTail(p){
   while(p.links.length<p.length)p.links.push(p.links.at(-1)||head)
 }
 function tick(){
+  updateFalls(Date.now())
   for(const [i,a] of apples.entries())if(a.reset&&Date.now()>=a.reset){
-    a.reset=0;a.detached=0;a.gone.clear()
+    a.reset=0;a.detached=0;a.gone.clear();a.chunks=[]
     for(const [id,piece] of scraps)if(piece.space==='inside'+i||piece.space==='skin'+i)scraps.delete(id)
   }
   for(const p of players.values()){
@@ -443,11 +504,12 @@ function tick(){
     ...p,trail:links.slice(0,5),links:links.map(v=>v.map(x=>Math.round(x*100)/100))
   }))
   for(const p of players.values())delete p.duel
-  const msg=JSON.stringify({scraps:[...scraps.values()],players:snapshots,ages:apples.map(a=>a.detached?(Date.now()-a.detached)/1000:null),gone:apples.map(a=>[...a.gone])})
+  const chunks=apples.map(a=>a.chunks.map(({blocks,bottom,start})=>({blocks,bottom,age:(now-start)/1000})))
+  const msg=JSON.stringify({chunks,scraps:[...scraps.values()],players:snapshots,ages:apples.map(a=>a.detached?(Date.now()-a.detached)/1000:null),gone:apples.map(a=>[...a.gone])})
   for(const ws of wss.clients)if(ws.readyState===1&&ws.bufferedAmount<65536)ws.send(msg)
 }
 if(require.main===module){
   server.listen(process.env.PORT||3000,()=>console.log('Port',server.address().port))
   setInterval(tick,90)
 }
-module.exports={command,tick,players,leave,land,apples,scraps}
+module.exports={command,tick,players,leave,land,apples,scraps,dropLinks,updateFalls}

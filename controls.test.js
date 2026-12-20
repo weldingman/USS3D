@@ -111,3 +111,13 @@ test('loose 3D links share closed seams and a single link stays visible',()=>{
   }
   players.clear()
 })
+
+test('a loose apple fragment stops with its lowest face at ground level',()=>{
+  const {context}=setupControls()
+  vm.runInContext('state={received:performance.now()}',context)
+  for(const bottom of [2,4,6]){
+    const y=vm.runInContext('chunkOffset(7,{age:5,bottom:'+bottom+'})[1]',context)
+    assert.equal(context.World.fruitCenter(7)[1]+2+y+(bottom-3)*10+5,290)
+  }
+  players.clear()
+})
