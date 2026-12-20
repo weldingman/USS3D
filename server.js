@@ -11,7 +11,12 @@ const server = http.createServer((req,res)=>{
 const wss = new WebSocketServer({server,maxPayload:256})
 const {launchPoint,flightStep,grove,anchors,core,groundY,landingTime,fruitCenter,onPeel,pickBlock,joints,attach,crawl,nodes,ends,cells,shape,key,dirs,route,points}=require('./world')
 const players=new Map()
-const apples=grove.flatMap(()=>ends).map(()=>({gone:new Set(),chunks:[],reset:0,detached:0}))
+const slots=grove.length*ends.length
+const growTime=45000
+const freshApple=()=>({gone:new Set(),chunks:[],reset:0,detached:0})
+// The second bank holds the fallen crop once its replacement ripens.
+const apples=Array.from({length:slots*2},()=>freshApple())
+const treeOf=i=>Math.floor((i%slots)/ends.length)
 function appleAt(p,node){
   const slot=ends.indexOf(node)
   return slot<0?-1:p.tree*ends.length+slot
@@ -67,12 +72,14 @@ function bite(p,pos){
     for(const rider of players.values())if(rider.body?.peel===p.apple)rider.walk=0
   }
   if(!a.detached)releaseChunks(a)
-  if(a.gone.size===cells.length){
-    a.reset=Date.now()+15000
-    const finished=p.apple; for(const other of players.values())if(other.apple===finished||other.body?.peel===finished){
-      if(a.detached)toGround(other,finished)
-      else leave(other)
-    }
+  if(a.gone.size===cells.length)finishApple(p.apple)
+}
+function finishApple(finished){
+  const a=apples[finished]
+  a.reset=(a.detached||Date.now())+growTime
+  for(const other of players.values())if(other.apple===finished||other.body?.peel===finished){
+    if(a.detached)toGround(other,finished)
+    else leave(other)
   }
 }
 function enter(p){
@@ -151,14 +158,8 @@ function swing(p,now){
       s.angle[k]+=.01*s.speed[k]
     }
     const a=Math.hypot(...s.angle)
-    if(a>1.55){
-      const radial=s.speed.reduce((sum,v,k)=>sum+v*s.angle[k]/a,0)
-      for(let k=0;k<2;k++){
-        s.speed[k]-=1.35*Math.max(0,radial)*s.angle[k]/a
-        s.angle[k]*=1.55/a
-      }
-    }
-    const tilt=Math.min(a,1.55),scale=tilt?Math.sin(tilt)/tilt:1
+    // Gravity slows the swing on the way up without reflecting at horizontal.
+    const tilt=a,scale=tilt?Math.sin(tilt)/tilt:1
     const dir=[s.angle[0]*scale,Math.cos(tilt),s.angle[1]*scale]
     const point=n=>pivot.map((v,k)=>v+dir[k]*n)
     const head=point(length)
@@ -234,7 +235,7 @@ function drop(p){
 }
 function land(p,i,offset=[0,-1,0]){
   leave(p)
-  p.tree=Math.floor(i/ends.length)
+  p.tree=treeOf(i)
   p.node=ends[i%ends.length]
   const x=fruitCenter(i).map((v,k)=>v+offset[k])
   p.body=onPeel(i,x,[0,0,1])
@@ -270,7 +271,7 @@ function groundStep(p){
   }
   for(let i=0;i<apples.length;i++){
     if(!apples[i].detached||apples[i].reset||inFlight(i))continue
-    const [ox,,oz]=grove[Math.floor(i/ends.length)]
+    const [ox,,oz]=grove[treeOf(i)]
     const [u,,v]=fruitCenter(i)
     const dx=x-u-ox,dz=z-v-oz
     if(Math.hypot(dx,dz)<44){
@@ -302,7 +303,7 @@ function dropLinks(space,color,links){
   if(!links.length)return
   const id=nextScrap++
   if(space.startsWith('skin')){
-    const i=Number(space.slice(4)),origin=grove[Math.floor(i/ends.length)]
+    const i=Number(space.slice(4)),origin=grove[treeOf(i)]
     const dy=apples[i].detached?groundY-fruitCenter(i)[1]:0
     links=links.map(([x,y,z])=>[x+origin[0],y+dy,z+origin[2]])
     space='orchard'
@@ -480,7 +481,8 @@ function command(p,s){
     return
   }
   if(/^g[0-5]$/.test(s)&&p.apple<0){
-    const i=p.tree*ends.length+Number(s[1])
+    let i=p.tree*ends.length+Number(s[1])
+    if(!apples[i].detached)i+=slots
     if(apples[i].detached&&!inFlight(i)&&!apples[i].reset)land(p,i)
     return
   }
@@ -633,7 +635,7 @@ function traceTail(p){
   while(p.links.length<p.length)p.links.push(p.links.at(-1)||head)
 }
 const hedgehogs=grove.map(([x,,z],i)=>({
-  x:x+260*Math.cos(i*2),z:z+260*Math.sin(i*2),angle:i*2,phase:i*2,target:null,chewUntil:0
+  x:x+260*Math.cos(i*2),z:z+260*Math.sin(i*2),angle:i*2,phase:i*2,target:null,chewUntil:0,hunger:60,hungerUpdated:null
 }))
 // The mesh's snout extends 31 units in front of the body.
 function closestFood(h,prey,now,bite){
@@ -655,21 +657,45 @@ function closestFood(h,prey,now,bite){
     if(piece.space!=='orchard'||falls.has(piece))continue
     for(const [j,point] of piece.links.entries())consider(piece,true,point,j)
   }
+  if(h.hunger>50){
+    for(const [i,a] of apples.entries()){
+      if(!a.detached||a.reset||inFlight(i))continue
+      const [ox,,oz]=grove[treeOf(i)],[u,,v]=fruitCenter(i)
+      const dx=ox+u-x,dz=oz+v-z
+      if(Math.hypot(dx,dz)>range+40)continue
+      // Eat from the near side inward, one remaining voxel per bite.
+      for(const block of fruitBlocks){
+        if(a.gone.has(block.k))continue
+        const d=Math.hypot(dx+block.x,dz+block.z)
+        if(d>=range)continue
+        range=d
+        best={apple:i,block:block.k,point:[ox+u+block.x,290,oz+v+block.z]}
+      }
+    }
+  }
   return best
 }
+const fruitBlocks=cells.map(k=>{
+  const [x,y,z]=k.split(',').map(Number)
+  return {k,x:x*10,y,z:z*10}
+}).sort((a,b)=>b.y-a.y)
 function hunt(now){
   const prey=[...players.values()].filter(p=>p.body?.ground&&!p.flight&&!p.falling&&
     !(p.safeUntil>now)&&!p.duel)
   for(const [i,h] of hedgehogs.entries()){
+    const elapsed=h.hungerUpdated===null?0:Math.max(0,now-h.hungerUpdated)
+    h.hungerUpdated=now
+    h.hunger=Math.min(100,h.hunger+elapsed/750)
     if(h.chewUntil>now)continue
     const [ox,,oz]=grove[i]
     const contact=closestFood(h,prey,now,true)
     const target=contact||closestFood(h,prey,now,false)
-    h.target=target&&!target.loose?target.source.id:null
+    h.target=target&&target.apple===undefined&&!target.loose?target.source.id:null
     if(!target)h.phase+=.011
     const [x,,z]=target?.point||[ox+260*Math.cos(h.phase),290,oz+260*Math.sin(h.phase)]
     const distance=Math.hypot(x-h.x,z-h.z)
-    const speed=contact?0:target?Math.max(-8,Math.min(8,distance-31)):Math.min(3,distance)
+    const pace=2+h.hunger*.1
+    const speed=contact?0:target?Math.max(-pace,Math.min(pace,distance-31)):Math.min(pace*.375,distance)
     if(!contact&&distance>.01)h.angle=Math.atan2(z-h.z,x-h.x)
     h.x+=speed*Math.cos(h.angle)
     h.z+=speed*Math.sin(h.angle)
@@ -685,6 +711,15 @@ function hunt(now){
     }
     const hit=contact||closestFood(h,prey,now,true)
     if(!hit)continue
+    h.chewUntil=now+360
+    h.target=null
+    if(hit.apple!==undefined){
+      const a=apples[hit.apple]
+      a.gone.add(hit.block)
+      h.hunger=Math.max(0,h.hunger-6)
+      if(a.gone.size===cells.length)finishApple(hit.apple)
+      continue
+    }
     const {source,loose,index}=hit
     const before=source.links.length
     if(index>=0)eatLink('orchard',source,loose,index)
@@ -697,16 +732,48 @@ function hunt(now){
       source.prickUntil=now+3000
       source.hedgehogBite=before-source.length
     }
-    h.chewUntil=now+360
-    h.target=null
+    if(loose||before>source.length)h.hunger=Math.max(0,h.hunger-18)
+  }
+}
+function clearScraps(i){
+  for(const [id,piece] of scraps)if(piece.space==='inside'+i||piece.space==='skin'+i)scraps.delete(id)
+}
+function growApples(now){
+  for(let i=0;i<slots;i++){
+    const a=apples[i],ground=i+slots
+    // A newer crop replaces the old windfall at this landing spot only
+    // after any players on the previous fruit have left it.
+    const occupied=apples[ground].detached&&[...players.values()].some(p=>(p.body?.peel??p.apple)===ground)
+    if(apples[ground].reset||apples[ground].detached&&a.detached&&!inFlight(i)&&!occupied){
+      clearScraps(ground)
+      apples[ground]=freshApple()
+    }
+    const ripe=a.detached?a.detached+growTime:a.reset
+    if(!ripe||now<ripe)continue
+    if(a.detached&&!a.reset){
+      if(occupied)continue
+      clearScraps(ground)
+      apples[ground]=a
+      for(const p of players.values()){
+        if(p.apple===i)p.apple=ground
+        if(p.body?.peel===i)p.body.peel=ground
+        if(p.tailSpace==='inside'+i)p.tailSpace='inside'+ground
+        if(p.tailSpace==='skin'+i)p.tailSpace='skin'+ground
+      }
+      for(const piece of scraps.values()){
+        if(piece.space==='inside'+i)piece.space='inside'+ground
+        if(piece.space==='skin'+i)piece.space='skin'+ground
+      }
+      apples[i]=freshApple()
+    }else{
+      clearScraps(i)
+      Object.assign(a,freshApple())
+    }
   }
 }
 function tick(){
   updateFalls(Date.now())
-  for(const [i,a] of apples.entries())if(a.reset&&Date.now()>=a.reset){
-    a.reset=0;a.detached=0;a.gone.clear();a.chunks=[]
-    for(const [id,piece] of scraps)if(piece.space==='inside'+i||piece.space==='skin'+i)scraps.delete(id)
-  }
+  growApples(Date.now())
   for(const p of players.values()){
     if(inFlight(p.body?.peel??p.apple))continue
     if(p.flight){fly(p);continue}
@@ -757,11 +824,15 @@ function tick(){
   })
   for(const p of players.values()){delete p.duel;delete p.hedgehogBite}
   const chunks=apples.map(a=>a.chunks.map(({blocks,bottom,start})=>({blocks,bottom,age:(now-start)/1000})))
-  const msg=JSON.stringify({hedgehogs,chunks,scraps:[...scraps.values()],players:snapshots,ages:apples.map(a=>a.detached?(Date.now()-a.detached)/1000:null),gone:apples.map(a=>[...a.gone])})
+  const growth=apples.slice(0,slots).map(a=>{
+    const ripe=a.detached?a.detached+growTime:a.reset
+    return ripe?Math.min(.999,Math.max(0,1-(ripe-now)/growTime)):null
+  })
+  const msg=JSON.stringify({growth,hedgehogs,chunks,scraps:[...scraps.values()],players:snapshots,ages:apples.map(a=>a.detached?(Date.now()-a.detached)/1000:null),gone:apples.map(a=>[...a.gone])})
   for(const ws of wss.clients)if(ws.readyState===1&&ws.bufferedAmount<65536)ws.send(msg)
 }
 if(require.main===module){
   server.listen(process.env.PORT||3000,()=>console.log('Port',server.address().port))
   setInterval(tick,90)
 }
-module.exports={command,tick,players,leave,land,apples,scraps,dropLinks,updateFalls,hedgehogs,hunt}
+module.exports={command,tick,players,leave,land,apples,scraps,dropLinks,updateFalls,hedgehogs,hunt,growApples}

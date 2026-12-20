@@ -3,7 +3,10 @@ const assert=require('node:assert/strict')
 const {command,tick,leave,players,hedgehogs}=require('./server')
 // Patrol positions must not leak from one movement scenario into the next.
 const initialPatrol=hedgehogs.map(h=>({...h}))
-test.beforeEach(()=>hedgehogs.forEach((h,i)=>Object.assign(h,initialPatrol[i])))
+test.beforeEach(()=>{
+  hedgehogs.forEach((h,i)=>Object.assign(h,initialPatrol[i]))
+  for(const a of require('./server').apples)Object.assign(a,{gone:new Set(),chunks:[],reset:0,detached:0})
+})
 const {attach,crawl,bark,joints}=require('./world')
 function check(body){
   assert.ok(Math.abs(bark(body.x).distance)<.02)
@@ -533,7 +536,77 @@ test('hedgehogs seek loose links, split them at contact and ignore airborne and 
   for(let i=1;i<=8;i++)hunt(1000+i*400)
   assert.deepEqual([...scraps.values()],[inside,airborne])
   dropLinks('orchard',1,[[390,290,0]])
-  for(let i=0;i<30;i++)hunt(5000+i*100)
+  for(let i=0;i<80;i++)hunt(5000+i*100)
   assert.deepEqual([...scraps.values()],[inside,airborne])
   scraps.clear()
+})
+
+test('a swing can cross horizontal without bouncing off a 90 degree limit',()=>{
+  const {apples}=require('./server')
+  const {cells}=require('./world')
+  for(const k of cells)if(Number(k.split(',')[1])>=3)apples[16].gone.add(k)
+  const p={id:0,tree:2,node:13,score:0,last:0,length:16}
+  leave(p);p.apple=16;p.pos=[0,3,0];players.set(0,p);tick()
+  for(let i=0;i<8;i++){p.last=0;command(p,'d1');tick()}
+  let above=false
+  for(let i=0;i<30;i++){
+    command(p,'swing:1000,0');tick()
+    if(p.pos[1]<2.5){above=true;break}
+  }
+  assert.ok(above)
+  assert.equal(p.hanging,8)
+  players.clear()
+})
+
+test('hedgehog hunger controls pace, increases over time and permits apples only above 50%',()=>{
+  const {apples,hunt}=require('./server')
+  const {fruitCenter}=require('./world')
+  const h=hedgehogs[0]
+  groundPlayer(0,395,0,[1,0,0])
+  for(const hunger of [0,100]){
+    Object.assign(h,{x:260,z:0,hunger,hungerUpdated:null})
+    hunt(100)
+    assert.equal(h.x,260+(hunger?12:2))
+  }
+  players.clear()
+  const [x,,z]=fruitCenter(0)
+  const place=hunger=>Object.assign(h,{x:x-61,z,angle:0,hunger,hungerUpdated:null})
+  const now=Date.now()
+  apples[0].detached=now
+  place(95);hunt(now)
+  assert.equal(apples[0].gone.size,0)
+  apples[0].detached=now-5000
+  place(50);hunt(now)
+  assert.equal(apples[0].gone.size,0)
+  place(51);hunt(now)
+  assert.equal(apples[0].gone.size,1)
+  assert.equal(h.hunger,45)
+  hunt(now+750)
+  assert.equal(h.hunger,46)
+  assert.equal(apples[0].gone.size,1)
+})
+
+test('ripening restores a fresh branch apple and preserves the fallen fruit and its rider',()=>{
+  const {apples,growApples,land}=require('./server')
+  const {grove,ends}=require('./world')
+  const i=9,ground=i+grove.length*ends.length
+  const p={id:0,score:0}
+  const a=apples[i]
+  a.gone.add('0,2,0')
+  a.detached=Date.now()-5000
+  land(p,i);players.set(0,p)
+  growApples(a.detached+22000)
+  assert.equal(apples[i],a)
+  growApples(a.detached+45000)
+  assert.equal(apples[i].detached,0)
+  assert.equal(apples[i].gone.size,0)
+  assert.equal(apples[ground],a)
+  assert.equal(p.body.peel,ground)
+  assert.equal(p.tree,1)
+  command(p,'ground')
+  assert.ok(p.body.ground)
+  command(p,'g3')
+  assert.equal(p.body.peel,ground)
+  assert.equal(p.tree,1)
+  players.clear()
 })

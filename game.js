@@ -434,6 +434,26 @@ function drawFlightPreview(ctx,project,scale=1){
   }
   ctx.restore()
 }
+const cropSize=grove.length*ends.length
+function appleViews(slot){
+  const views=[]
+  const growth=state.growth?.[slot]
+  if(growth!=null){
+    const scale=.1+.9*growth
+    const joint=joints[ends[slot%ends.length]]
+    const offset=delta3(sway(joint),joint)
+    offset[1]-=22*(1-scale)
+    views.push({i:slot,scale,offset,growing:true})
+  }
+  for(const i of [slot,slot+cropSize]){
+    if(i>=cropSize&&state.ages[i]==null)continue
+    if(state.gone[i].length<cells.length)views.push({i,scale:1,offset:appleOffset(i)})
+  }
+  return views
+}
+function appleColor(v,growth){
+  return growth==null?[252,55-v.y*3,67]:mix3([125,216,62],[252,45,65],growth).map(Math.round)
+}
 function orchard(){
   if(!treeMesh.length)makeTree()
   const ctx=drawingContext,queue=[]
@@ -457,27 +477,28 @@ function orchard(){
   const offsets=corners.map(v=>project(v.map(x=>x*5)))
   const visible=dirs.map((d,i)=>({i,n:project(d)})).filter(f=>f.n[2]>.0001)
   ends.forEach((n,slot)=>{
-    const i=me.tree*ends.length+slot
-    const gone=new Set(state.gone[i])
-    if(gone.size===cells.length)return
-    const center=add3(add3(joints[n],[0,67,0]),appleOffset(i))
-    const [x,y,z]=project(center)
-    targets.push({x,y,z,r:43,id:n,fruit:true,ground:state.ages[i]!==null})
-    drawApple(center,gone)
-    for(const chunk of state.chunks?.[i]||[]){
-      drawApple(add3(add3(joints[n],[0,67,0]),chunkOffset(i,chunk)),chunkGone(chunk))
+    for(const {i,scale,offset,growing} of appleViews(me.tree*ends.length+slot)){
+      const center=add3(add3(joints[n],[0,67,0]),offset)
+      const [x,y,z]=project(center)
+      if(!growing)targets.push({x,y,z,r:43,id:n,fruit:true,ground:state.ages[i]!==null})
+      drawApple(center,new Set(growing?[]:state.gone[i]),scale,growing?state.growth[i]:null)
+      if(!growing)for(const chunk of state.chunks?.[i]||[]){
+        drawApple(add3(add3(joints[n],[0,67,0]),chunkOffset(i,chunk)),chunkGone(chunk))
+      }
     }
   })
-  function drawApple(center,gone){
+  function drawApple(center,gone,scale=1,growth=null){
+    const size=10*scale
+    const corners2=scale===1?offsets:offsets.map(v=>v.map(n=>n*scale))
     for(const v of voxels){
       if(gone.has(v.k))continue
-      const p=project(add3(center,[v.x*10,(v.y-3)*10,v.z*10]))
+      const p=project(add3(center,[v.x*size,(v.y-3)*size,v.z*size]))
       for(const f of visible){
         const [dx,dy,dz]=dirs[f.i],k=key(v.x+dx,v.y+dy,v.z+dz)
         if(shape.has(k)&&!gone.has(k))continue
         const [a,b,c]=f.n,l=.78+.18*c-.29*b-.16*a
-        const rgb=v.skin?[252,55-v.y*3,67]:[255,206,117]
-        face(sides[f.i].map(j=>add3(p,offsets[j])),'rgb('+rgb.map(t=>Math.round(t*l)).join(',')+')')
+        const rgb=v.skin?appleColor(v,growth):[255,206,117]
+        face(sides[f.i].map(j=>add3(p,corners2[j])),'rgb('+rgb.map(t=>Math.round(t*l)).join(',')+')')
       }
     }
   }
@@ -505,6 +526,7 @@ function orchard(){
     ctx.stroke()
   }
   ctx.restore()
+  drawHunger(ctx,grove[me.tree],p=>Math.hypot(...p)<565?project(p):null,unit)
   drawFlightPreview(ctx,p=>project(delta3(p,grove[me.tree])),unit)
   for(const p of state.players.filter(p=>p.tree===me.tree&&(!p.body?.ground||p.flight)&&(p.apple<0||p.hanging||flying(p.apple))).sort((a,b)=>(a.id===id)-(b.id===id))){
     const a=screen[p.node],b=screen[p.path[0]]||a
@@ -885,8 +907,8 @@ function drawFPV(){
     if(cut.length<3)return
     queue.push({paint,edge,z:cut.reduce((s,p)=>s+p[2],0)/cut.length,poly:cut.map(screen)})
   }
-  function fruit(i,center,size,chunk=null){
-    const gone=chunk?chunkGone(chunk):new Set(state.gone[i])
+  function fruit(i,center,size,chunk=null,growth=null){
+    const gone=growth!=null?new Set():chunk?chunkGone(chunk):new Set(state.gone[i])
     for(const v of voxels){
       if(gone.has(v.k))continue
       const p=add3(center,[v.x*size,(v.y-3)*size,v.z*size])
@@ -895,8 +917,8 @@ function drawFPV(){
         if(dot3(rel,d)<size*.5)return
         const k=key(...add3([v.x,v.y,v.z],d))
         if(shape.has(k)&&!gone.has(k))return
-        const selected=!chunk&&skin===i&&targetBlock?.k===v.k
-        const rgb=selected?[87,255,177]:state.ages[i]===null&&World.core.includes(v.k)?[201,122,55]:state.ages[i]===null&&World.anchors.includes(v.k)?[255,160,20]:v.skin?[239,57,71]:[255,191,94]
+        const selected=growth==null&&!chunk&&skin===i&&targetBlock?.k===v.k
+        const rgb=growth!=null?appleColor(v,growth):selected?[87,255,177]:state.ages[i]===null&&World.core.includes(v.k)?[201,122,55]:state.ages[i]===null&&World.anchors.includes(v.k)?[255,160,20]:v.skin?[239,57,71]:[255,191,94]
         const shade=[.91,.73,.77,1,.85,.97][j]
         surface(sides[j].map(k=>add3(p,corners[k].map(t=>t*size*.5))),
           'rgb('+rgb.map(t=>Math.round(t*shade)).join(',')+')',tree?'#962c40':'#71393a')
@@ -940,22 +962,24 @@ function drawFPV(){
         }
       }
       ends.forEach((n,slot)=>{
-        const i=index*ends.length+slot
-        const offset=skin===undefined?appleOffset(i):delta3(appleOffset(i),appleOffset(skin))
-        const center=add3(add3(add3(joints[n],shift),[0,67,0]),offset)
-        const chunks=state.chunks?.[i]||[]
-        for(const chunk of chunks){
-          const pos=add3(center,delta3(chunkOffset(i,chunk),appleOffset(i)))
-          if(visible(pos,50))fruit(i,pos,10,chunk)
+        for(const view of appleViews(index*ends.length+slot)){
+          const {i,scale,growing}=view
+          const offset=skin===undefined?view.offset:delta3(view.offset,appleOffset(skin))
+          const center=add3(add3(add3(joints[n],shift),[0,67,0]),offset)
+          if(!growing)for(const chunk of state.chunks?.[i]||[]){
+            const pos=add3(center,delta3(chunkOffset(i,chunk),view.offset))
+            if(visible(pos,50))fruit(i,pos,10,chunk)
+          }
+          if(!visible(center,50))continue
+          const growth=growing?state.growth[i]:null
+          if((growing||!state.gone[i].length)&&Math.hypot(...delta3(center,eye))>370){
+            const ring=Array.from({length:10},(_,k)=>{
+              const a=k*TWO_PI/10
+              return center.map((v,j)=>v+scale*(30*cos(a)*axes[0][j]+32*sin(a)*axes[1][j]))
+            })
+            surface(ring,'rgb('+appleColor({y:3},growth).join(',')+')','#a11c38')
+          }else fruit(i,center,10*scale,null,growth)
         }
-        if(!visible(center,50)||state.gone[i].length===cells.length)return
-        if(!chunks.length&&Math.hypot(...delta3(center,eye))>370){
-          const ring=Array.from({length:10},(_,k)=>{
-            const a=k*TWO_PI/10
-            return center.map((v,j)=>v+30*cos(a)*axes[0][j]+32*sin(a)*axes[1][j])
-          })
-          surface(ring,'#ee3951','#a11c38')
-        }else fruit(i,center,10)
       })
     }
   }else{
@@ -994,6 +1018,10 @@ function drawFPV(){
     ctx.stroke()
   }
   ctx.restore()
+  if(tree)drawHunger(ctx,origin,p=>{
+    const v=camera(p)
+    return v[2]>near&&v[2]<510?screen(v):null
+  })
   if(preview){
     const origin=World.launchPoint(me.apple,[0,0,0])
     drawFlightPreview(ctx,p=>{
@@ -1064,14 +1092,38 @@ function hedgehogMesh(){
   return faces
 }
 let hogMesh
-function drawHedgehogs(origin,surface,visible){
+function hogPosition(h,origin){
   const t=Math.min(1,(performance.now()-state.received)/90)
+  return delta3([h.from[0]+(h.x-h.from[0])*t,290,h.from[1]+(h.z-h.from[1])*t],origin)
+}
+function drawHunger(ctx,origin,project,zoom=1){
   for(const h of state.hedgehogs||[]){
-    const base=delta3([h.from[0]+(h.x-h.from[0])*t,290,h.from[1]+(h.z-h.from[1])*t],origin)
+    const point=project(add3(hogPosition(h,origin),[0,-49,0]))
+    if(!point)continue
+    ctx.save()
+    ctx.translate(point[0],point[1])
+    ctx.scale(1/zoom,1/zoom)
+    ctx.fillStyle='#071326e8'
+    ctx.fillRect(-39,-24,78,25)
+    ctx.fillStyle='#fff5de'
+    ctx.font='bold 11px sans-serif'
+    ctx.textAlign='center'
+    ctx.textBaseline='middle'
+    ctx.fillText('Nälg '+Math.round(h.hunger)+'%',0,-15)
+    ctx.fillStyle='#394555'
+    ctx.fillRect(-34,-7,68,4)
+    ctx.fillStyle=h.hunger>75?'#ff7461':h.hunger>50?'#ffcb59':'#68e0a4'
+    ctx.fillRect(-34,-7,.68*h.hunger,4)
+    ctx.restore()
+  }
+}
+function drawHedgehogs(origin,surface,visible){
+  for(const h of state.hedgehogs||[]){
+    const base=hogPosition(h,origin)
     if(!visible(base))continue
     hogMesh??=hedgehogMesh()
     const c=Math.cos(h.angle),s=Math.sin(h.angle)
-    const stride=Math.sin(breezeTime*(h.target===null?10:21))
+    const stride=Math.sin(breezeTime*(h.target===null?10:21))*(.2+.008*(h.hunger??60))
     const local=([x,y,z])=>[base[0]+x*c-z*s,base[1]-y-Math.abs(stride),base[2]+x*s+z*c]
     for(const [poly,color] of hogMesh)surface(poly.map(local),color)
     for(const x of [-12,11])for(const z of [-8,8]){
@@ -1135,7 +1187,7 @@ function orchardMap(axes,large=false){
     fill('#bcffb2');text(i+1,x,y)
     ends.forEach((n,j)=>{
       const k=i*ends.length+j
-      if(state.ages[k]===null||state.gone[k].length===cells.length)return
+      if(![k,k+cropSize].some(j=>state.ages[j]!=null&&state.gone[j].length<cells.length))return
       fill('#ff5864');circle(...mapPoint(add3(p,joints[n])),5)
     })
   }
@@ -1145,6 +1197,10 @@ function orchardMap(axes,large=false){
     fill(h.target===id?'#ff5257':'#ffc069')
     circle(u,v,8)
     if(h.target===id){noFill();stroke('#ff8670');circle(u,v,13)}
+    if(large){
+      noStroke();fill('#fff5de');textSize(6)
+      text('Nälg '+Math.round(h.hunger)+'%',u,v-9)
+    }
   }
   const [x,y]=mapPoint(me.body.x)
   translate(x,y)

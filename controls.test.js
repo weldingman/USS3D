@@ -199,3 +199,34 @@ test('the 3D hedgehog renders finite faces at different headings',()=>{
   }
   players.clear()
 })
+
+test('the orchard and FPV share growth sizing and show the old fruit below the new one',()=>{
+  const {context}=setupControls()
+  vm.runInContext(`
+    state={growth:[0],received:performance.now(),ages:Array(36).fill(null),gone:Array.from({length:36},()=>[])}
+    state.ages[0]=10
+  `,context)
+  for(const growth of [0,.5,.99]){
+    const [bud,fallen]=vm.runInContext('state.growth[0]='+growth+';appleViews(0)',context)
+    assert.equal(bud.scale,.1+.9*growth)
+    assert.ok(bud.offset[1]<fallen.offset[1])
+    assert.equal(fallen.scale,1)
+  }
+  const ripe=vm.runInContext('state.growth[0]=null;state.ages[0]=null;state.ages[18]=45;appleViews(0)',context)
+  assert.equal(ripe[0].scale,1)
+  assert.equal(ripe[1].i,18)
+  players.clear()
+})
+
+test('hedgehog hunger meter displays the percentage and proportional bar',()=>{
+  const {context}=setupControls()
+  const labels=[],bars=[]
+  context.ctx={save(){},restore(){},translate(){},scale(){},fillText(s){labels.push(s)},fillRect(x,y,w){bars.push(w)}}
+  vm.runInContext(`
+    state={received:performance.now(),hedgehogs:[{x:0,z:0,from:[0,0],hunger:75}]}
+    drawHunger(ctx,[0,0,0],p=>p)
+  `,context)
+  assert.deepEqual(labels,['Nälg 75%'])
+  assert.ok(Math.abs(bars.at(-1)-51)<1e-6)
+  players.clear()
+})
