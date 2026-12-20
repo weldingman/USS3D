@@ -67,7 +67,7 @@ function connect(){
       }else if(changedGround||previous!==me.apple||oldSkin!==me.body?.peel){
         climbBlend=null
         stopWalking()
-        aimForward()
+        if(!me.flight)aimForward()
         if(fromTrunk&&me.body?.ground){lookYaw=0;lookPitch=-.16}
       }
     }
@@ -89,6 +89,8 @@ function connect(){
     for(const name of ['near','far','back','view'])el(name).hidden=!inside||(fpv&&name!=='back')
     el('skin').hidden=!inside
     el('eat').hidden=!(fpv&&skin)
+    el('release').hidden=!me.hanging||state.ages[me.apple]!==null
+    el('release').textContent=touchUI?'Lase lahti':'Tühik · lase lahti'
     if(skin)el('back').hidden=false
     el('hint').textContent=skin?(fpv?'WASD · roni koorel  /  Sihi kuubikut ja vajuta tühikut  /  R · vaata alla':'B · naase õunakoorele'):fpv?(me.falling?'Kukud…':(freeMouse?'Liiguta hiirt':'Lohista vaatamiseks')+' · WASD liigub · M vahetab hiirerežiimi'):inside?(me.falling?'Kukud…':'Lohista õuna pööramiseks · Q/E liigub sügavuti · V vahetab vaadet'):(me.path.length?'Ronid mööda oksi…':'Lohista puu pööramiseks · Klõpsa oksal või õunal · R taastab eestvaate')
     const i=riding(me)
@@ -119,6 +121,9 @@ function connect(){
     if(me.hanging){
       el('mode').textContent=swingGuide()
       el('hint').textContent=fpv?'Kiigu vaatesuunas · Vaata üles või alla ja liigu edasi, et muuta pikkust':'A/D ja Q/E kiigutavad · ↑/↓ muudab pikkust'
+    }else if(me.flight){
+      el('mode').textContent='LEND'
+      el('hint').textContent='Õuna puudutades haarad koorest kinni'
     }else if(me.falling)el('mode').textContent='KUKUD'
   }
   ws.onclose=e=>{
@@ -145,12 +150,23 @@ el('skin').onclick=()=>{
   if(!fpv)el('fpv').click()
   send('peel')
 }
+el('release').onclick=releaseSwing
+function releaseSwing(){
+  if(!me?.hanging)return
+  stopWalking()
+  send('release')
+}
 el('eat').onclick=()=>{
   if(!targetBlock||me?.body?.peel===undefined)return
   stopWalking()
   send('bite:'+targetBlock.k+':'+targetBlock.dir.join(','))
 }
 window.addEventListener('keydown',e=>{
+  if(e.code==='Space'&&me?.hanging){
+    e.preventDefault()
+    if(!e.repeat)releaseSwing()
+    return
+  }
   if(e.code==='KeyB'&&!e.repeat){el('fpv').click();return}
   if(fpv&&me&&e.code==='KeyE'&&(me.body?.limb===1||riding(me)>=0&&state.ages[riding(me)]!==null)){
     if(!e.repeat)exitFruit()
@@ -431,11 +447,11 @@ function orchard(){
     ctx.stroke()
   }
   ctx.restore()
-  for(const p of state.players.filter(p=>p.tree===me.tree&&!p.body?.ground&&(p.apple<0||p.hanging||flying(p.apple))).sort((a,b)=>(a.id===id)-(b.id===id))){
+  for(const p of state.players.filter(p=>p.tree===me.tree&&(!p.body?.ground||p.flight)&&(p.apple<0||p.hanging||flying(p.apple))).sort((a,b)=>(a.id===id)-(b.id===id))){
     const a=screen[p.node],b=screen[p.path[0]]||a
     const pos=p.body?.x
     const [x,y]=p.apple>=0?project(add3(add3(World.fruitCenter(p.apple),appleOffset(p.apple)),[p.pos[0]*10,(p.pos[1]-3)*10,p.pos[2]*10])):
-      pos?project(p.body.peel===undefined?sway(pos):add3(pos,appleOffset(p.body.peel))):mix3(a,b,p.progress)
+      pos?project(p.flight?delta3(pos,grove[me.tree]):p.body.peel===undefined?sway(pos):add3(pos,appleOffset(p.body.peel))):mix3(a,b,p.progress)
     const path=tails.get(p.id).path
     for(let i=path.length-1;i>0;i--){
       const [u,v]=p.apple>=0?project(add3(add3(World.fruitCenter(p.apple),appleOffset(p.apple)),
@@ -566,7 +582,7 @@ function draw(){
   origin=[width/2,height/2]
   translate(...origin)
   if(fpv&&!falling)return drawFPV()
-  if(me.body?.ground){targets=[];return orchardMap(surfaceAxes(),true)}
+  if(me.body?.ground&&!me.flight){targets=[];return orchardMap(surfaceAxes(),true)}
   scale(unit)
   if(tree)orchard()
   else insideApple()
@@ -728,7 +744,7 @@ function selectExit(direction){
   return exits().map(p=>({...p,score:dot3(p.v,direction)})).sort((a,b)=>b.score-a.score)[0]
 }
 function stepFPV(index){
-  if(me.falling)return
+  if(me.falling||me.flight)return
   if(me.apple<0){
     const active=(k,a)=>Number(pressed.has(k)||pressed.has(a))
     const f=stickF+active('KeyW','ArrowUp')-active('KeyS','ArrowDown')
@@ -928,7 +944,7 @@ function drawFPV(){
   stroke('#62ffce');strokeWeight(2);circle(0,0,16);point(0,0)
   noStroke();fill('#091326df');rect(-124,height*.4-17,248,34,10)
   if(me.body?.ground)orchardMap(axes)
-  fill('#ffffff');text(skin!==undefined?(targetBlock?(touchUI?'Hammusta':'Tühik · hammusta'):'Sihi õuna · R'):me.falling?'Kukud…':me.hanging?swingGuide():tree?(me.body.ground?'Maapind':me.body.limb<=3?'Tüvi':'Oks'):'↑  '+focus.label,0,height*.4)
+  fill('#ffffff');text(skin!==undefined?(targetBlock?(touchUI?'Hammusta':'Tühik · hammusta'):'Sihi õuna · R'):me.flight?'Lend':me.falling?'Kukud…':me.hanging?swingGuide():tree?(me.body.ground?'Maapind':me.body.limb<=3?'Tüvi':'Oks'):'↑  '+focus.label,0,height*.4)
 }
 
 // Intersect screen rays with a horizontal meadow. The grass stays in world

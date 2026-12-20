@@ -25,6 +25,7 @@ function leave(p,fall=false){
   p.apple=-1
   p.hanging=0
   p.falling=false
+  delete p.flight
   delete p.fallSpeed
   p.path=[]
   p.progress=0
@@ -139,6 +140,7 @@ function swing(p,now){
     targets.push([i,fruitCenter(i)])
   }
   // Substeps keep a fast swing from passing through a peel between snapshots.
+  let previousHead
   for(let step=0;step<9;step++){
     const angle=Math.hypot(...s.angle)
     const gravity=53.5/length
@@ -168,11 +170,55 @@ function swing(p,now){
         return
       }
     }
+    if(step===7)previousHead=head
     if(step===8){
+      // Convert the final 10 ms of tangential motion from cells to world units/s.
+      s.velocity=head.map((v,k)=>(v-previousHead[k])*1000)
       p.pos=head
       p.tailHead=head.slice()
       for(let j=0;j<length-1;j++)p.links[j]=point(length-j-1)
     }
+  }
+}
+function releaseSwing(p){
+  const source=p.apple
+  if(!p.hanging||source<0||apples[source].detached)return
+  const velocity=swings.get(p)?.velocity||[0,0,0]
+  const center=fruitCenter(source)
+  const world=point=>point.map((v,k)=>grove[p.tree][k]+center[k]+v*10-(k===1?28:0))
+  const x=world(p.pos),links=p.links.map(world)
+  leave(p,true)
+  p.flight={source,velocity}
+  p.body={ground:true,x,n:[0,-1,0],forward:[0,0,-1]}
+  p.tailSpace='orchard'
+  p.tailHead=x.slice()
+  p.links=links
+}
+function fly(p){
+  const {source,velocity}=p.flight
+  const x=p.body.x
+  // Integrate in 10 ms steps so even a fast launch hits the peel.
+  for(let step=0;step<9;step++){
+    for(let k=0;k<3;k++)x[k]+=velocity[k]*.01
+    x[1]+=.5*535*.01*.01
+    velocity[1]+=535*.01
+    for(let i=0;i<apples.length;i++){
+      if(i===source||apples[i].detached||apples[i].reset)continue
+      const origin=grove[Math.floor(i/ends.length)],center=fruitCenter(i)
+      const offset=x.map((v,k)=>v-origin[k]-center[k])
+      if(Math.hypot(offset[0]/40,offset[1]/40,offset[2]/32)<=1){
+        land(p,i,offset)
+        return
+      }
+    }
+    if(x[1]>=290){
+      x[1]=290
+      traceTail(p)
+      p.links=flattenLinks([x,...p.links],5).slice(1)
+      delete p.flight
+      return
+    }
+    traceTail(p)
   }
 }
 function drop(p){
@@ -251,6 +297,20 @@ function groundStep(p){
 }
 const scraps=new Map()
 let nextScrap=1
+function flattenLinks(links,spacing){
+  // Lay steep sections out along the ground instead of stacking their links.
+  const floor=[]
+  let ux=1,uz=0
+  for(const [i,[x,y,z]] of links.entries()){
+    if(!i){floor.push([x,290,z]);continue}
+    const [a,b,c]=links[i-1],horizontal=Math.hypot(x-a,z-c)
+    if(horizontal>.1){ux=(x-a)/horizontal;uz=(z-c)/horizontal}
+    const length=Math.min(spacing,Math.hypot(horizontal,y-b))
+    const prev=floor[i-1]
+    floor.push([prev[0]+ux*length,290,prev[2]+uz*length])
+  }
+  return floor
+}
 function dropLinks(space,color,links){
   if(!links.length)return
   const id=nextScrap++
@@ -263,17 +323,7 @@ function dropLinks(space,color,links){
   const piece={id,space,color,links:links.map(v=>v.slice())}
   scraps.set(id,piece)
   if(space!=='orchard'||links.every(v=>v[1]===290))return
-  // Lay steep sections out along the ground instead of stacking their links.
-  const floor=[]
-  let ux=1,uz=0
-  for(const [i,[x,y,z]] of links.entries()){
-    if(!i){floor.push([x,290,z]);continue}
-    const [a,b,c]=links[i-1],horizontal=Math.hypot(x-a,z-c)
-    if(horizontal>.1){ux=(x-a)/horizontal;uz=(z-c)/horizontal}
-    const length=Math.min(8,Math.hypot(horizontal,y-b))
-    const prev=floor[i-1]
-    floor.push([prev[0]+ux*length,290,prev[2]+uz*length])
-  }
+  const floor=flattenLinks(links,8)
   // Keep the entire strand together when it lands against the trunk.
   for(const [x,,z] of grove){
     const near=floor.find(([u,,v])=>Math.hypot(u-x,v-z)<60)
@@ -421,7 +471,8 @@ function command(p,s){
     return
   }
   if(inFlight(p.body?.peel??p.apple))return
-  if(p.falling&&p.body?.ground)return
+  if(p.flight||p.falling&&p.body?.ground)return
+  if(s==='release'){releaseSwing(p);return}
   if(p.hanging&&/^swing:-?\d{1,4},-?\d{1,4}$/.test(s)){
     const drive=s.slice(6).split(',').map(Number)
     const magnitude=Math.max(1000,Math.hypot(...drive))
@@ -599,6 +650,7 @@ function tick(){
   }
   for(const p of players.values()){
     if(inFlight(p.body?.peel??p.apple))continue
+    if(p.flight){fly(p);continue}
     if(p.falling){drop(p);continue}
     if(p.body&&p.apple<0){
       if(p.walk>Date.now()){

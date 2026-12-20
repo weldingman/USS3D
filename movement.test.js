@@ -425,3 +425,36 @@ test('swinging preserves the grip and reaches a lower apple on the same tree',()
   assert.equal(p.tree,2)
   players.clear();a.gone.clear();target.detached=old
 })
+
+test('releasing an eight-link swing carries the worm to another apple or down to the meadow',()=>{
+  const {apples}=require('./server')
+  const {cells}=require('./world')
+  const a=apples[16],target=apples[12],old=target.detached
+  target.detached=0
+  for(const k of cells)if(Number(k.split(',')[1])>=3)a.gone.add(k)
+  for(const direction of [-1,1]){
+    const p={id:0,tree:2,node:13,score:0,last:0,length:12}
+    leave(p);p.apple=16;p.pos=[0,3,0];players.set(0,p);tick()
+    for(let i=0;i<8;i++){p.last=0;command(p,'d1');tick()}
+    for(let i=0;i<6;i++){command(p,'swing:'+direction*1000+',6');tick()}
+    assert.equal(p.hanging,8)
+    command(p,'release')
+    assert.equal(p.hanging,0)
+    const start=p.body.x.slice(),velocity=p.flight.velocity.slice()
+    assert.ok(velocity[0]*direction>0)
+    command(p,'release')
+    tick()
+    assert.ok(Math.abs(p.body.x[0]-start[0]-velocity[0]*.09)<1e-6)
+    assert.ok(Math.abs(p.body.x[1]-start[1]-velocity[1]*.09-535*.09**2/2)<1e-6)
+    for(let i=0;i<50&&p.flight;i++)tick()
+    assert.equal(p.flight,undefined)
+    assert.equal(p.length,12)
+    if(direction<0)assert.equal(p.body.peel,12)
+    else{
+      assert.equal(p.body.x[1],290)
+      assert.ok(p.links.every(v=>v[1]===290))
+    }
+    players.clear()
+  }
+  a.gone.clear();target.detached=old
+})

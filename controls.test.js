@@ -138,3 +138,13 @@ test('hanging FPV steers with the camera and keeps vertical climbing controls',(
   assert.match(vm.runInContext('swingGuide()',context),/siht ≈ 34/)
   players.clear()
 })
+
+test('Space releases the swing once and ignores key repeats',()=>{
+  const {context,listeners}=setupControls()
+  const sent=[]
+  context.capture=s=>sent.push(s)
+  vm.runInContext('ws.send=capture;me={apple:4,hanging:8}',context)
+  for(const repeat of [false,true])listeners.keydown({code:'Space',repeat,preventDefault(){}})
+  assert.deepEqual(sent,['stop','release'])
+  players.clear()
+})
