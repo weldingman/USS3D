@@ -186,7 +186,7 @@ function resolveHeads(now){
 function eatOnContact(p,blocked,now){
   const before=lastHeads.get(p)
   const space=p.tailSpace,to=p.tailHead
-  lastHeads.set(p,{space,to})
+  lastHeads.set(p,{space,to,links:p.links.slice()})
   if(blocked.has(p)||p.safeUntil>now)return
   if(!before||before.space!==space||inFlight(p.body?.peel??p.apple))return
   const from=before.to,delta=to.map((v,k)=>v-from[k])
@@ -200,14 +200,22 @@ function eatOnContact(p,blocked,now){
     if((loose?source.space:source.tailSpace)!==space)return
     for(let i=source===p?2:0;i<source.links.length;i++){
       const point=source.links[i]
-      const a=point[0]-from[0],b=point[1]-from[1],c=point[2]-from[2]
-      const along=(a*delta[0]+b*delta[1]+c*delta[2])/distance
-      if(along<0)continue
-      const t=Math.min(1,along/distance)
-      const gap=Math.hypot(a-t*delta[0],b-t*delta[1],c-t*delta[2])
-      if(gap>radius)continue
-      // Ignore the folded part of our own neck until it has uncoiled.
+      // Sweep in the moving link's frame. A following link can reach the
+      // head's old position after the head has already moved away.
+      const start=source===p?before.links[i]:point
+      if(!start)continue
+      const a=start[0]-from[0],b=start[1]-from[1],c=start[2]-from[2]
       if(source===p&&Math.hypot(a,b,c)<=radius)continue
+      const dx=delta[0]-(point[0]-start[0])
+      const dy=delta[1]-(point[1]-start[1])
+      const dz=delta[2]-(point[2]-start[2])
+      const approach=a*dx+b*dy+c*dz
+      const speed2=dx*dx+dy*dy+dz*dz
+      if(approach<0||speed2<1e-9)continue
+      const along=distance*approach/speed2
+      const t=Math.min(1,approach/speed2)
+      const gap=Math.hypot(a-t*dx,b-t*dy,c-t*dz)
+      if(gap>radius)continue
       if(!hit||gap<hit.gap||gap===hit.gap&&along<hit.along)
         hit={source,loose,i,gap,along}
     }

@@ -201,6 +201,20 @@ test('head contact cuts a rival, grows the eater and leaves stationary food',()=
   assert.equal(scraps.size,0)
   players.clear()
 })
+test('a ground turn does not bite links that follow the head through its old position',()=>{
+  const {scraps}=require('./server')
+  const p=groundPlayer(0,200,200,[1,0,0])
+  p.length=14
+  tick()
+  for(const drive of ['1000,0','1000,0','1000,0','1000,0','966,259','0,1000']){
+    command(p,'m'+drive)
+    tick()
+  }
+  assert.equal(p.length,14)
+  assert.equal(p.score,0)
+  assert.equal(scraps.size,0)
+  players.clear()
+})
 test('self contact cuts but does not award growth, and cannot be triggered remotely',()=>{
   const {scraps}=require('./server')
   const p=groundPlayer(0,200,200,[1,0,0])
