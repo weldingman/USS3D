@@ -25,6 +25,7 @@ function appleAt(p,node){
 const swings=new WeakMap()
 function leave(p,fall=false){
   swings.delete(p)
+  delete p.exposed
   p.tree??=0
   p.length??=3
   if(fall||apples[p.body?.peel??p.apple]?.detached)p.node=0
@@ -308,12 +309,22 @@ function groundStep(p){
       const gapX=Math.max(0,Math.abs(dx-block.x)-5)
       const gapZ=Math.max(0,Math.abs(dz-block.z)-5)
       if(Math.hypot(gapX,gapZ)>6)continue
+      // Finish the ground step before changing coordinate systems. The
+      // previous head becomes the first exposed link after this bite.
+      p.body.x=[x,290,z]
+      traceTail(p)
+      const outside=[p.tailHead,...p.links]
       leave(p)
+      p.exposed=outside
       p.tree=treeOf(i)
       p.node=ends[i%ends.length]
       p.apple=i
       p.last=Date.now()
-      bite(p,[block.x/10,bottom,block.z/10])
+      const entry=[block.x/10,bottom,block.z/10]
+      p.tailSpace='inside'+i
+      p.tailHead=entry.slice()
+      p.links=[]
+      bite(p,entry)
       return true
     }
   }
@@ -440,9 +451,11 @@ function eatOnContact(p,blocked,now){
   function scan(source,loose){
     if(loose&&falls.has(source))return
     if(!loose&&(blocked.has(source)||source.safeUntil>now))return
-    if((loose?source.space:source.tailSpace)!==space)return
-    for(let i=source===p?2:0;i<source.links.length;i++){
-      const point=source.links[i]
+    const outside=space==='orchard'&&source.exposed
+    if(!outside&&(loose?source.space:source.tailSpace)!==space)return
+    const links=outside||source.links
+    for(let i=source===p?2:0;i<links.length;i++){
+      const point=links[i]
       // Sweep in the moving link's frame. A following link can reach the
       // head's old position after the head has already moved away.
       const start=source===p?before.links[i]:point
@@ -476,6 +489,18 @@ function eatOnContact(p,blocked,now){
 }
 function eatLink(space,source,loose,i){
   const color=loose?source.color:source.id
+  if(source.exposed){
+    if(space==='orchard'){
+      dropLinks(space,color,source.exposed.slice(i+1))
+      source.exposed.length=i
+      source.length=source.links.length+i
+      if(!i)delete source.exposed
+      return
+    }
+    // Cutting the inside portion disconnects everything outside as well.
+    dropLinks('orchard',color,source.exposed)
+    delete source.exposed
+  }
   dropLinks(space,color,source.links.slice(i+1))
   if(loose){
     scraps.delete(source.id)
@@ -657,6 +682,14 @@ function traceTail(p){
     }
   }else if(p.apple>=0&&distance>0){
     p.links.unshift(prior)
+    if(p.exposed){
+      // Each step pulls the next link through the opening, even on a
+      // growth step. The remaining links follow the same ground path.
+      p.exposed.pop()
+      if(!p.exposed.length)delete p.exposed
+      if(p.links.length+(p.exposed?.length||0)<p.length)
+        p.links.unshift(prior.map((v,k)=>(v+head[k])/2))
+    }
     p.links.length=Math.min(p.length,p.links.length)
     p.tailHead=head.slice()
   }else if(distance>0){
@@ -674,7 +707,7 @@ function traceTail(p){
     }
     p.tailHead=head.slice()
   }
-  while(p.links.length<p.length)p.links.push(p.links.at(-1)||head)
+  while(p.links.length+(p.exposed?.length||0)<p.length)p.links.push(p.links.at(-1)||head)
 }
 const hedgehogs=grove.map(([x,,z],i)=>({
   x:x+260*Math.cos(i*2),z:z+260*Math.sin(i*2),angle:i*2,phase:i*2,target:null,chewUntil:0,hunger:60,hungerUpdated:null
@@ -692,8 +725,8 @@ function closestFood(h,prey,now,bite){
   }
   for(const p of prey){
     if(p.prickUntil>now)continue
-    for(const [j,point] of (p.links||[]).entries())consider(p,false,point,j)
-    consider(p,false,p.body.x,-1)
+    for(const [j,point] of (p.exposed||p.links||[]).entries())consider(p,false,point,j)
+    if(!p.exposed)consider(p,false,p.body.x,-1)
   }
   for(const piece of scraps.values()){
     if(piece.space!=='orchard'||falls.has(piece))continue
@@ -722,7 +755,7 @@ const fruitBlocks=cells.map(k=>{
   return {k,x:x*10,y,z:z*10}
 }).sort((a,b)=>b.y-a.y)
 function hunt(now){
-  const prey=[...players.values()].filter(p=>p.body?.ground&&!p.flight&&!p.falling&&
+  const prey=[...players.values()].filter(p=>(p.exposed||p.body?.ground&&!p.flight&&!p.falling)&&
     !(p.safeUntil>now)&&!p.duel)
   for(const [i,h] of hedgehogs.entries()){
     const elapsed=h.hungerUpdated===null?0:Math.max(0,now-h.hungerUpdated)
@@ -763,7 +796,7 @@ function hunt(now){
       continue
     }
     const {source,loose,index}=hit
-    const before=source.links.length
+    const before=loose?source.links.length:source.length
     if(index>=0)eatLink('orchard',source,loose,index)
     else{
       // A direct head hit retains the original short-tail penalty.

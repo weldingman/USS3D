@@ -246,3 +246,24 @@ test('fall timer formats remaining time, warns at ten seconds and hides after de
   assert.ok(widgets.fallTimer.hidden)
   players.clear()
 })
+
+test('inside and outside views join the exposed tail at the same apple opening',()=>{
+  const {context}=setupControls()
+  const {grove,fruitCenter}=context.World
+  const [x,,z]=fruitCenter(9).map((v,i)=>v+grove[1][i])
+  const p={id:0,tree:1,apple:9,pos:[-1,5,0],links:[[-1,6,0]],
+    exposed:[[x-20,290,z],[x-25,290,z],[x-29,290,z+3]]}
+  const faces=[]
+  Object.assign(context,{testWorm:p,abs:Math.abs,TWO_PI:Math.PI*2,collect:poly=>faces.push(poly)})
+  vm.runInContext(`
+    state={gone:Array.from({length:18},()=>[])}
+    joinGroundTail(testWorm)
+    drawGroundTail(testWorm,[0,0,0],collect,()=>true)
+  `,context)
+  assert.deepEqual([...p.entryPoint],[x-10,285,z])
+  assert.deepEqual([...p.links[1]],[-2,6.5,0])
+  assert.equal(p.links.length,4)
+  assert.ok(faces.length>100)
+  assert.ok(faces.flat(2).every(Number.isFinite))
+  players.clear()
+})

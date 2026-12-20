@@ -49,6 +49,7 @@ function connect(){
     const approach=fpv&&wasGround?{eye:add3(cameraLocation(state.received),[0,-28,0]),axes:surfaceAxes()}:null
     const oldSkin=me?.body?.peel
     const previous=me?.apple
+    for(const player of state.players)if(player.exposed)joinGroundTail(player)
     me=state.players.find(p=>p.id===id)
     preview=flightPreview(me,state)
     if(me.duel){
@@ -97,7 +98,7 @@ function connect(){
     el('score').textContent=String(me.score).padStart(3,'0')
     el('score').style.color=colors[id]
     const rank=el('rank')
-    const summary=state.players.map(p=>p.id+':'+playerName(p)+':'+p.score).join('|')
+    const summary=state.players.map(p=>p.id+':'+playerName(p)+':'+p.score+':'+p.length).join('|')
     if(rank.lastSummary!==summary){
       rank.lastSummary=summary
       rank.replaceChildren(...state.players.map(p=>{
@@ -140,9 +141,10 @@ function connect(){
       if(!el('back').hidden)el('back').textContent=el('back').textContent.replace('E · ','')
       if(!flying(i))el('hint').textContent=fpv?'Liigu vasaku kangiga · Vaata paremal lohistades':inside?'Lohista õuna pööramiseks · FPV abil saad liikuda':'Lohista puud või puuduta õuna'
     }
+    if(me.exposed)el('mode').textContent+=' · VÄLJAS '+me.exposed.length+' LÜLI'
     if(state.hedgehogs?.some(h=>h.target===id)){
       el('mode').textContent='SIIL JÄLITAB SIND!'
-      el('hint').textContent='Põgene puu või õuna otsa'
+      el('hint').textContent=me.exposed?'Siil jahib su saba! Liigu sügavamale õuna sisse':'Põgene puu või õuna otsa'
     }
     if(me.hanging){
       el('mode').textContent=swingGuide()
@@ -539,6 +541,9 @@ function orchard(){
   for(const piece of state.scraps||[]){
     if(piece.space.startsWith('inside'))continue
     drawPiece(piece,grove[me.tree],(poly,color)=>face(poly.map(project),color),p=>Math.hypot(...p)<530)
+  }
+  for(const player of state.players)if(player.exposed&&player.tree===me.tree){
+    drawGroundTail(player,grove[me.tree],(poly,color)=>face(poly.map(project),color),()=>true)
   }
   targets.sort((a,b)=>Number(!!b.fruit)-Number(!!a.fruit)||b.z-a.z)
   ctx.save()
@@ -960,6 +965,10 @@ function drawFPV(){
     if(piece.space===tailSpace(me)||tree&&piece.space==='orchard')drawPiece(piece,origin,surface,(p,r)=>visible(p,r)&&camera(p)[2]<950)
   }
   for(const player of state.players){
+    if(tree&&player.exposed){
+      drawGroundTail(player,origin,surface,(p,r)=>visible(p,r)&&camera(p)[2]<950)
+      continue
+    }
     if(tree&&player.apple>=0&&(player.hanging||player.falling)){
       const center=delta3(add3(grove[player.tree],add3(World.fruitCenter(player.apple),appleOffset(player.apple))),origin)
       const outside=([x,y,z])=>add3(center,[x*10,(y-3)*10+2,z*10])
@@ -1262,6 +1271,25 @@ function playerPosition(p){
   if(p.body?.ground)return p.body.x
   const local=p.body?.x||mix3(joints[p.node],joints[p.path[0]]||joints[p.node],p.progress)
   return add3(grove[p.tree],p.body?.peel!==undefined?add3(local,appleOffset(p.body.peel)):sway(local))
+}
+// A grounded apple has two coordinate systems. Join the path once per
+// snapshot for the inside camera, retaining world points for outside viewers.
+function joinGroundTail(p){
+  const center=add3(grove[p.tree],World.fruitCenter(p.apple))
+  const bottom=World.bottomLayer(new Set(state.gone[p.apple]))
+  const [x,y,z]=p.links.at(-1)||p.pos
+  p.entryPoint=[center[0]+x*10,285+(y-bottom)*10,center[2]+z*10]
+  for(const [u,v,w] of p.exposed){
+    p.links.push([(u-center[0])/10,bottom+(v-285)/10,(w-center[2])/10])
+  }
+}
+function drawGroundTail(p,origin,surface,inView){
+  const path=[delta3(p.entryPoint,origin)]
+  for(const point of p.exposed){
+    const local=delta3(point,origin)
+    if(Math.hypot(...delta3(local,path.at(-1)))>.1)path.push(local)
+  }
+  drawTailMesh(path,4.2,wormShade(p.id),surface,inView)
 }
 function trackTails(){
   for(const [id] of tails)if(!state.players.some(p=>p.id===id))tails.delete(id)

@@ -684,3 +684,52 @@ test('fruit sway intensifies at the same phase as its deadline approaches',()=>{
   const amplitudes=[120,45,10,1].map(s=>Math.hypot(...fruitRock(0,now,now+s*1000)))
   assert.ok(amplitudes.every((n,i)=>!i||n>amplitudes[i-1]))
 })
+
+function enterFromGround(){
+  const {apples}=require('./server')
+  const {fruitCenter}=require('./world')
+  const [x,,z]=fruitCenter(3)
+  apples[3].detached=Date.now()-4000
+  const p=groundPlayer(0,x-45,z,[1,0,0])
+  p.length=8
+  tick()
+  command(p,'m1000,0');tick();tick()
+  assert.equal(p.apple,3)
+  assert.equal(p.exposed.length,9)
+  return p
+}
+test('ground tail stays out while idle and follows one step at a time even while growing',()=>{
+  const p=enterFromGround()
+  const path=p.exposed.slice()
+  tick();tick()
+  assert.deepEqual(p.exposed,path)
+  for(const [step,d] of [3,3,3,3,0,0,1,1,1].entries()){
+    p.last=0;command(p,'d'+d);tick()
+    assert.equal(p.length,10+step)
+    assert.deepEqual(p.exposed||[],path.slice(0,8-step))
+    assert.equal(p.links.length+(p.exposed?.length||0),p.length)
+  }
+  assert.equal(p.exposed,undefined)
+  players.clear()
+})
+
+test('hedgehog can cut only the outdoor portion, leaving connected scraps on the ground',()=>{
+  const {hunt,scraps}=require('./server')
+  const p=enterFromGround()
+  p.last=0;command(p,'d3');tick()
+  const inside=p.links.slice(),outside=p.exposed.slice()
+  const [x,,z]=outside[3]
+  Object.assign(hedgehogs[0],{x:x-31,z,angle:0,hunger:30})
+  hunt(Date.now())
+  assert.deepEqual(p.links,inside)
+  assert.deepEqual(p.exposed,outside.slice(0,3))
+  assert.equal(p.length,inside.length+3)
+  assert.equal(p.hedgehogBite,5)
+  const [piece]=scraps.values()
+  assert.equal(piece.space,'orchard')
+  assert.deepEqual(piece.links,outside.slice(4))
+  command(p,'ground')
+  assert.equal(p.exposed,undefined)
+  assert.equal(p.body.ground,true)
+  players.clear();scraps.clear()
+})
