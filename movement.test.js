@@ -733,3 +733,63 @@ test('hedgehog can cut only the outdoor portion, leaving connected scraps on the
   assert.equal(p.body.ground,true)
   players.clear();scraps.clear()
 })
+
+test('leaving a fallen fruit draws the tail out by distance, not time',()=>{
+  const p=enterFromGround()
+  for(const d of [3,3,3,3,0,0,1,1,1]){
+    p.last=0;command(p,'d'+d);tick()
+  }
+  const inside=p.links.slice(),length=p.length
+  command(p,'ground')
+  assert.equal(p.trailing.apple,3)
+  assert.deepEqual(p.trailing.cells,inside)
+  tick();tick()
+  assert.deepEqual(p.trailing.cells,inside)
+  command(p,'m1000,0');tick()
+  assert.equal(p.trailing.from,2)
+  assert.deepEqual(p.trailing.cells,inside.slice(0,-2))
+  command(p,'stop')
+  const resting=p.links.slice()
+  tick();tick()
+  assert.deepEqual(p.links,resting)
+  for(let i=0;i<8;i++){command(p,'m1000,0');tick()}
+  assert.equal(p.trailing,undefined)
+  assert.equal(p.length,length)
+  assert.equal(p.links.length,length)
+  assert.ok(p.links.every(v=>v[1]===290))
+  players.clear()
+})
+
+test('turning back early keeps the already exposed tip vulnerable to hedgehogs',()=>{
+  const {hedgehogs,hunt,scraps}=require('./server')
+  const p=enterFromGround()
+  p.last=0;command(p,'d3');tick()
+  const exposed=p.exposed.slice()
+  command(p,'ground')
+  assert.deepEqual(p.links.slice(p.trailing.cells.length),exposed)
+  assert.equal(p.links.length,p.length)
+  const [x,,z]=exposed[2]
+  Object.assign(hedgehogs[0],{x:x-31,z,angle:0,hunger:20})
+  const protectedLinks=p.trailing.cells.slice()
+  hunt(Date.now())
+  assert.equal(p.length,protectedLinks.length+2)
+  assert.deepEqual(p.trailing.cells,protectedLinks)
+  assert.deepEqual([...scraps.values()][0].links,exposed.slice(3))
+  players.clear();scraps.clear()
+})
+
+test('ripening keeps the remaining tail in the old ground fruit',()=>{
+  const {apples,growApples}=require('./server')
+  const {grove,ends}=require('./world')
+  const p=enterFromGround()
+  p.last=0;command(p,'d3');tick()
+  command(p,'ground')
+  const path=p.links.slice()
+  growApples(apples[3].detached+45000)
+  const ground=3+grove.length*ends.length
+  assert.equal(p.trailing.apple,ground)
+  assert.equal(p.exitApple,ground)
+  tick()
+  assert.deepEqual(p.links,path)
+  players.clear()
+})

@@ -26,6 +26,8 @@ const swings=new WeakMap()
 function leave(p,fall=false){
   swings.delete(p)
   delete p.exposed
+  delete p.trailing
+  delete p.exitApple
   p.tree??=0
   p.length??=3
   if(fall||apples[p.body?.peel??p.apple]?.detached)p.node=0
@@ -97,6 +99,10 @@ function finishApple(finished){
   const a=apples[finished]
   a.fallAt=0
   a.reset=(a.detached||Date.now())+growTime
+  for(const p of players.values())if(p.trailing?.apple===finished){
+    p.links=flattenLinks([p.body.x,...p.links],5).slice(1)
+    delete p.trailing
+  }
   for(const other of players.values())if(other.apple===finished||other.body?.peel===finished){
     if(a.detached)toGround(other,finished)
     else leave(other)
@@ -269,12 +275,40 @@ function land(p,i,offset=[0,-1,0]){
 function inFlight(i){
   return !!apples[i]?.detached&&(Date.now()-apples[i].detached)<landingTime(i)*1000
 }
+function groundCell(i,[x,y,z]){
+  const [u,,v]=fruitCenter(i),[ox,,oz]=grove[treeOf(i)]
+  return [ox+u+x*10,285+(y-bottomLayer(apples[i].gone))*10,oz+v+z*10]
+}
+function insideLink(p,j){
+  const t=p.trailing
+  return t&&j>=t.from&&j<t.from+t.cells.length
+}
+function trimTrailing(p){
+  const t=p.trailing
+  if(!t)return
+  t.cells.length=Math.max(0,Math.min(t.cells.length,p.length-t.from))
+  if(!t.cells.length)delete p.trailing
+}
 function toGround(p,i){
   const [x,,z]=fruitCenter(i)
   const distance=Math.hypot(x,z)
   const forward=[-x/distance,0,-z/distance]
+  const exiting=p.apple===i&&p.tailSpace==='inside'+i&&!apples[i].reset
+  const cells=exiting?p.links.slice():[]
+  const outside=exiting?p.exposed||[]:[]
   leave(p,true)
   const origin=grove[p.tree]
+  if(exiting){
+    const head=groundCell(i,p.pos)
+    head[1]=290
+    p.body={ground:true,x:head,n:[0,-1,0],forward}
+    p.exitApple=i
+    p.tailHead=head.slice()
+    p.tailSpace='orchard'
+    p.links=[...cells.map(v=>groundCell(i,v)),...outside]
+    if(cells.length)p.trailing={apple:i,from:0,cells,distance:0,last:head.slice()}
+    return
+  }
   p.body={ground:true,x:[origin[0]+x+forward[0]*59,290,origin[2]+z+forward[2]*59],n:[0,-1,0],forward}
 }
 function dismount(p){
@@ -289,6 +323,7 @@ function groundStep(p){
   const x=p.body.x[0]+2.25*(a*f-b*r),z=p.body.x[2]+2.25*(b*f+a*r)
   for(const [tree,[ox,,oz]] of grove.entries()){
     if(Math.hypot(x-ox,z-oz)<58){
+      delete p.exitApple
       p.tree=tree
       p.body=attach([x-ox,248,z-oz],[0,-1,0])
       p.walk=0
@@ -300,6 +335,10 @@ function groundStep(p){
     const [ox,,oz]=grove[treeOf(i)]
     const [u,,v]=fruitCenter(i)
     const dx=x-u-ox,dz=z-v-oz
+    if(i===p.exitApple){
+      if(Math.hypot(dx,dz)<=34)continue
+      delete p.exitApple
+    }
     if(Math.hypot(dx,dz)>48)continue
     const gone=apples[i].gone,bottom=bottomLayer(gone)
     // Only the remaining bottom faces touch the meadow. Allow walking
@@ -451,10 +490,13 @@ function eatOnContact(p,blocked,now){
   function scan(source,loose){
     if(loose&&falls.has(source))return
     if(!loose&&(blocked.has(source)||source.safeUntil>now))return
+    const trailing=source.trailing
+    const inside=trailing&&space==='inside'+trailing.apple
     const outside=space==='orchard'&&source.exposed
-    if(!outside&&(loose?source.space:source.tailSpace)!==space)return
-    const links=outside||source.links
+    if(!inside&&!outside&&(loose?source.space:source.tailSpace)!==space)return
+    const links=inside?trailing.cells:outside||source.links
     for(let i=source===p?2:0;i<links.length;i++){
+      if(!inside&&insideLink(source,i))continue
       const point=links[i]
       // Sweep in the moving link's frame. A following link can reach the
       // head's old position after the head has already moved away.
@@ -489,6 +531,17 @@ function eatOnContact(p,blocked,now){
 }
 function eatLink(space,source,loose,i){
   const color=loose?source.color:source.id
+  if(source.trailing){
+    const t=source.trailing
+    const cut=space==='orchard'?i:t.from+i
+    const end=t.from+t.cells.length
+    if(cut<t.from)dropLinks('orchard',color,source.links.slice(cut+1,t.from))
+    if(cut<end)dropLinks('inside'+t.apple,color,t.cells.slice(Math.max(0,cut+1-t.from)))
+    dropLinks('orchard',color,source.links.slice(Math.max(end,cut+1)))
+    source.links.length=source.length=cut
+    trimTrailing(source)
+    return
+  }
   if(source.exposed){
     if(space==='orchard'){
       dropLinks(space,color,source.exposed.slice(i+1))
@@ -671,7 +724,21 @@ function traceTail(p){
   const head=p.apple>=0?p.pos:p.body?.ground?local:local.map((v,i)=>v+grove[p.tree][i])
   const prior=p.tailHead
   const distance=prior?Math.hypot(...head.map((v,i)=>v-prior[i])):Infinity
-  if(p.tailSpace!==space||distance>step*12){
+  if(p.trailing&&space==='orchard'&&distance<=step*12){
+    const t=p.trailing
+    // Sample the outgoing path at ground-link spacing, including several
+    // samples per server tick. A stationary head never pulls the tail out.
+    for(let d=5-t.distance;d<=distance;d+=5){
+      p.links.unshift(t.last)
+      t.last=prior.map((v,k)=>v+(head[k]-v)*d/distance)
+      p.links.length=Math.min(p.links.length,p.length)
+      t.from++
+    }
+    t.distance=(t.distance+distance)%5
+    trimTrailing(p)
+    p.tailHead=head.slice()
+  }else if(p.tailSpace!==space||distance>step*12){
+    delete p.trailing
     p.tailSpace=space
     p.tailHead=head.slice()
     p.links=[]
@@ -725,7 +792,7 @@ function closestFood(h,prey,now,bite){
   }
   for(const p of prey){
     if(p.prickUntil>now)continue
-    for(const [j,point] of (p.exposed||p.links||[]).entries())consider(p,false,point,j)
+    for(const [j,point] of (p.exposed||p.links||[]).entries())if(!insideLink(p,j))consider(p,false,point,j)
     if(!p.exposed)consider(p,false,p.body.x,-1)
   }
   for(const piece of scraps.values()){
@@ -802,6 +869,7 @@ function hunt(now){
       // A direct head hit retains the original short-tail penalty.
       source.length-=Math.min(3,Math.max(0,source.length-1))
       source.links.length=source.length
+      trimTrailing(source)
     }
     if(!loose){
       source.prickUntil=now+3000
@@ -819,7 +887,7 @@ function growApples(now){
     if(a.fallAt&&now>=a.fallAt&&!a.detached&&!a.reset)detachApple(i,now)
     // A newer crop replaces the old windfall at this landing spot only
     // after any players on the previous fruit have left it.
-    const occupied=apples[ground].detached&&[...players.values()].some(p=>(p.body?.peel??p.apple)===ground)
+    const occupied=apples[ground].detached&&[...players.values()].some(p=>(p.body?.peel??p.apple)===ground||p.trailing?.apple===ground)
     if(apples[ground].reset||apples[ground].detached&&a.detached&&!inFlight(i)&&!occupied){
       clearScraps(ground)
       apples[ground]=freshApple()
@@ -831,6 +899,8 @@ function growApples(now){
       clearScraps(ground)
       apples[ground]=a
       for(const p of players.values()){
+        if(p.trailing?.apple===i)p.trailing.apple=ground
+        if(p.exitApple===i)p.exitApple=ground
         if(p.apple===i)p.apple=ground
         if(p.body?.peel===i)p.body.peel=ground
         if(p.tailSpace==='inside'+i)p.tailSpace='inside'+ground

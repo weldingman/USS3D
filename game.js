@@ -141,6 +141,7 @@ function connect(){
       if(!el('back').hidden)el('back').textContent=el('back').textContent.replace('E · ','')
       if(!flying(i))el('hint').textContent=fpv?'Liigu vasaku kangiga · Vaata paremal lohistades':inside?'Lohista õuna pööramiseks · FPV abil saad liikuda':'Lohista puud või puuduta õuna'
     }
+    if(me.trailing)el('mode').textContent+=' · ÕUNAS '+me.trailing.cells.length+' LÜLI'
     if(me.exposed)el('mode').textContent+=' · VÄLJAS '+me.exposed.length+' LÜLI'
     if(state.hedgehogs?.some(h=>h.target===id)){
       el('mode').textContent='SIIL JÄLITAB SIND!'
@@ -650,6 +651,10 @@ function insideApple(){
   ctx.restore()
   for(const piece of state.scraps||[])if(piece.space==='inside'+me.apple)
     for(const v of piece.links)if(mode!==2||v[2]===me.pos[2])segment(...projectCell(v).slice(0,2),13,colors[piece.color])
+  for(const p of state.players)if(p.trailing?.apple===me.apple){
+    for(const v of p.trailing.cells)if(mode!==2||v[2]===me.pos[2])
+      segment(...projectCell(v).slice(0,2),13,colors[p.id])
+  }
   for(const p of state.players.filter(p=>p.apple===me.apple).sort((a,b)=>(a.id===id)-(b.id===id))){
     if(mode===2&&p.pos[2]!==me.pos[2])continue
     noStroke();fill(colors[p.id])
@@ -965,6 +970,11 @@ function drawFPV(){
     if(piece.space===tailSpace(me)||tree&&piece.space==='orchard')drawPiece(piece,origin,surface,(p,r)=>visible(p,r)&&camera(p)[2]<950)
   }
   for(const player of state.players){
+    if(!tree&&player.trailing?.apple===me.apple){
+      drawPiece({space:'inside'+me.apple,color:player.id,links:player.trailing.cells},
+        origin,surface,(p,r)=>visible(p,r))
+      continue
+    }
     if(tree&&player.exposed){
       drawGroundTail(player,origin,surface,(p,r)=>visible(p,r)&&camera(p)[2]<950)
       continue
