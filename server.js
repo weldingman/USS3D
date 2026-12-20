@@ -16,7 +16,9 @@ function appleAt(p,node){
   const slot=ends.indexOf(node)
   return slot<0?-1:p.tree*ends.length+slot
 }
+const swings=new WeakMap()
 function leave(p,fall=false){
+  swings.delete(p)
   p.tree??=0
   p.length??=3
   if(fall||apples[p.body?.peel??p.apple]?.detached)p.node=0
@@ -120,6 +122,58 @@ function settle(p){
   p.pos=[u,v+free,w]
   p.tailHead=p.pos.slice()
   for(let i=0;i<anchor;i++)p.links[i]=[u,v+Math.max(0,free-i-1),w]
+}
+// Two angular coordinates in the horizontal plane, measured from vertical.
+function swing(p,now){
+  const s=swings.get(p)
+  if(!s)return
+  if(!p.hanging||apples[p.apple].detached){swings.delete(p);return}
+  const pivot=p.links[p.hanging-1]
+  const length=p.pos[1]-pivot[1]
+  if(length<=0)return
+  const origin=fruitCenter(p.apple)
+  const targets=[]
+  for(let slot=0;slot<ends.length;slot++){
+    const i=p.tree*ends.length+slot
+    if(i===p.apple||apples[i].detached||apples[i].reset)continue
+    targets.push([i,fruitCenter(i)])
+  }
+  // Substeps keep a fast swing from passing through a peel between snapshots.
+  for(let step=0;step<9;step++){
+    const angle=Math.hypot(...s.angle)
+    const gravity=53.5/length
+    for(let k=0;k<2;k++){
+      const drive=now<s.until?s.drive[k]:0
+      const restoring=angle?Math.sin(angle)*s.angle[k]/angle:0
+      s.speed[k]+=.01*(gravity*(drive*.93-restoring)-.38*s.speed[k])
+      s.angle[k]+=.01*s.speed[k]
+    }
+    const a=Math.hypot(...s.angle)
+    if(a>1.55){
+      const radial=s.speed.reduce((sum,v,k)=>sum+v*s.angle[k]/a,0)
+      for(let k=0;k<2;k++){
+        s.speed[k]-=1.35*Math.max(0,radial)*s.angle[k]/a
+        s.angle[k]*=1.55/a
+      }
+    }
+    const tilt=Math.min(a,1.55),scale=tilt?Math.sin(tilt)/tilt:1
+    const dir=[s.angle[0]*scale,Math.cos(tilt),s.angle[1]*scale]
+    const point=n=>pivot.map((v,k)=>v+dir[k]*n)
+    const head=point(length)
+    for(const [i,center] of targets){
+      const offset=head.map((v,k)=>origin[k]+10*v-(k===1?28:0)-center[k])
+      if(Math.hypot(offset[0]/40,offset[1]/40,offset[2]/32)<=1){
+        land(p,i,offset)
+        traceTail(p)
+        return
+      }
+    }
+    if(step===8){
+      p.pos=head
+      p.tailHead=head.slice()
+      for(let j=0;j<length-1;j++)p.links[j]=point(length-j-1)
+    }
+  }
 }
 function drop(p){
   if(p.body?.ground){
@@ -368,6 +422,16 @@ function command(p,s){
   }
   if(inFlight(p.body?.peel??p.apple))return
   if(p.falling&&p.body?.ground)return
+  if(p.hanging&&/^swing:-?\d{1,4},-?\d{1,4}$/.test(s)){
+    const drive=s.slice(6).split(',').map(Number)
+    const magnitude=Math.max(1000,Math.hypot(...drive))
+    const motion=swings.get(p)||{angle:[0,0],speed:[0,0]}
+    motion.drive=drive.map(v=>v/magnitude)
+    motion.until=Date.now()+230
+    swings.set(p,motion)
+    return
+  }
+  if(s==='stop'&&swings.has(p))swings.get(p).until=0
   if(s==='down'&&p.body?.limb===1&&p.body.along<.4){dismount(p);return}
   const riding=p.body?.peel??p.apple
   if((s==='ground'||s==='back')&&apples[riding]?.detached){
@@ -412,6 +476,10 @@ function command(p,s){
   if(p.apple>=0){
     if(p.falling||!/^d[0-5]$/.test(s)||Date.now()-p.last<75)return
     p.last=Date.now()
+    if(p.hanging&&swings.has(p)){
+      settle(p)
+      if(p.falling)return
+    }
     const pos=p.pos.map((v,i)=>v+dirs[+s[1]][i])
     if(p.hanging&&s==='d3'){
       // Retract along the suspended section without biting our own neck.
@@ -566,7 +634,10 @@ function tick(){
   for(const p of players.values())traceTail(p)
   const now=Date.now(),blocked=resolveHeads(now)
   for(const p of players.values())eatOnContact(p,blocked,now)
-  for(const p of players.values())if(p.apple>=0&&!inFlight(p.apple))settle(p)
+  for(const p of players.values())if(p.apple>=0&&!inFlight(p.apple)){
+    settle(p)
+    swing(p,now)
+  }
   const snapshots=[...players.values()].map(({tailSpace,tailHead,links,...p})=>({
     ...p,trail:links.slice(0,5),links:links.map(v=>v.map(x=>Math.round(x*100)/100))
   }))

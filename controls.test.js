@@ -121,3 +121,20 @@ test('a loose apple fragment stops with its lowest face at ground level',()=>{
   }
   players.clear()
 })
+
+test('hanging FPV steers with the camera and keeps vertical climbing controls',()=>{
+  const {context}=setupControls()
+  const messages=[]
+  context.capture=s=>messages.push(s)
+  vm.runInContext(`
+    ws.send=capture
+    me={apple:4,tree:0,hanging:1,pos:[0,4,0],links:[[0,3,0]]}
+    state={gone:World.ends.map(()=>[]),ages:World.ends.map(()=>null)}
+    lookYaw=-Math.PI/2;lookPitch=0;stepFPV(0)
+    lookPitch=-Math.PI/2;stepFPV(0)
+    lookPitch=Math.PI/2;stepFPV(0)
+  `,context)
+  assert.deepEqual(messages,['swing:-1000,0','d3','d1'])
+  assert.match(vm.runInContext('swingGuide()',context),/siht ≈ 34/)
+  players.clear()
+})

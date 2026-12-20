@@ -395,3 +395,33 @@ test('moving down past the last gripping link releases the entire worm',()=>{
   assert.equal(p.falling,false)
   players.clear();a.gone.clear()
 })
+
+test('swinging preserves the grip and reaches a lower apple on the same tree',()=>{
+  const {apples}=require('./server')
+  const {cells}=require('./world')
+  const a=apples[16]
+  // Use fresh fruit regardless of the previous whole-apple drop test.
+  const target=apples[12],old=target.detached
+  target.detached=0
+  for(const k of cells)if(Number(k.split(',')[1])>=3)a.gone.add(k)
+  const p={id:0,tree:2,node:13,score:0,last:0,length:40}
+  leave(p);p.apple=16;p.pos=[0,3,0];players.set(0,p);tick()
+  for(let i=0;i<34;i++){p.last=0;command(p,'d1');tick()}
+  assert.equal(p.hanging,34)
+  for(let step=0;step<24&&!p.body;step++){
+    command(p,'swing:-1000,6')
+    tick()
+    if(p.body)break
+    assert.deepEqual(p.links[33],[0,3,0])
+    assert.ok(p.pos[0]<0)
+    const path=[p.pos,...p.links.slice(0,34)]
+    for(let i=1;i<path.length;i++)
+      assert.ok(Math.abs(Math.hypot(...path[i].map((v,j)=>v-path[i-1][j]))-1)<1e-8)
+  }
+  assert.equal(p.body?.peel,12)
+  assert.equal(p.apple,-1)
+  assert.equal(p.hanging,0)
+  assert.equal(p.length,40)
+  assert.equal(p.tree,2)
+  players.clear();a.gone.clear();target.detached=old
+})

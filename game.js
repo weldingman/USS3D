@@ -117,8 +117,8 @@ function connect(){
       if(!flying(i))el('hint').textContent=fpv?'Liigu vasaku kangiga · Vaata paremal lohistades':inside?'Lohista õuna pööramiseks · FPV abil saad liikuda':'Lohista puud või puuduta õuna'
     }
     if(me.hanging){
-      el('mode').textContent='RIPUD SABA KÜLJES · '+me.hanging+' lüli'
-      el('hint').textContent=fpv?'Vaata üles ja liigu edasi, et tagasi ronida':'Vajuta ↑, et mööda saba tagasi ronida'
+      el('mode').textContent=swingGuide()
+      el('hint').textContent=fpv?'Kiigu vaatesuunas · Vaata üles või alla ja liigu edasi, et muuta pikkust':'A/D ja Q/E kiigutavad · ↑/↓ muudab pikkust'
     }else if(me.falling)el('mode').textContent='KUKUD'
   }
   ws.onclose=e=>{
@@ -177,6 +177,10 @@ window.addEventListener('keydown',e=>{
     }
     return
   }
+  if(me?.hanging){
+    const drive={KeyA:[-1,0],ArrowLeft:[-1,0],KeyD:[1,0],ArrowRight:[1,0],KeyQ:[0,-1],KeyE:[0,1]}[e.code]
+    if(drive){e.preventDefault();send('swing:'+drive.map(v=>v*1000).join(','));return}
+  }
   const d=['ArrowRight','ArrowDown','ArrowLeft','ArrowUp','KeyQ','KeyE','KeyD','KeyS','KeyA','KeyW'].indexOf(e.code)
   if(d>=0){e.preventDefault();send('d'+(d>=6?d-6:d))}
   if(e.code==='KeyV'&&!e.repeat)el('view').click()
@@ -204,7 +208,7 @@ el('view').onclick=()=>{
 }
 arena.onpointerdown=e=>{
   if(!me||!origin||drag||fpv&&freeMouse&&e.pointerType==="mouse")return
-  const tree=me.apple<0
+  const tree=me.apple<0||!!me.hanging
   drag={lookYaw,lookPitch,x:e.clientX,y:e.clientY,yaw:tree?treeYaw:yaw,pitch:tree?treePitch:pitch,id:e.pointerId,tree}
   arena.setPointerCapture(e.pointerId)
 }
@@ -427,10 +431,10 @@ function orchard(){
     ctx.stroke()
   }
   ctx.restore()
-  for(const p of state.players.filter(p=>p.tree===me.tree&&!p.body?.ground&&(p.apple<0||flying(p.apple))).sort((a,b)=>(a.id===id)-(b.id===id))){
+  for(const p of state.players.filter(p=>p.tree===me.tree&&!p.body?.ground&&(p.apple<0||p.hanging||flying(p.apple))).sort((a,b)=>(a.id===id)-(b.id===id))){
     const a=screen[p.node],b=screen[p.path[0]]||a
     const pos=p.body?.x
-    const [x,y]=p.apple>=0?project(add3(World.fruitCenter(p.apple),appleOffset(p.apple))):
+    const [x,y]=p.apple>=0?project(add3(add3(World.fruitCenter(p.apple),appleOffset(p.apple)),[p.pos[0]*10,(p.pos[1]-3)*10,p.pos[2]*10])):
       pos?project(p.body.peel===undefined?sway(pos):add3(pos,appleOffset(p.body.peel))):mix3(a,b,p.progress)
     const path=tails.get(p.id).path
     for(let i=path.length-1;i>0;i--){
@@ -557,7 +561,7 @@ function draw(){
   clear()
   if(!me)return
   const falling=flying(riding(me))
-  const tree=me.apple<0||falling
+  const tree=me.apple<0||falling||me.hanging
   unit=tree?min(width/850,height/735):min(width/550,height/560)
   origin=[width/2,height/2]
   translate(...origin)
@@ -629,7 +633,7 @@ function updateMotion(previous){
     return
   }
   const from=cameraLocation(now)
-  motion={...motion,from,to,oldOffsets:tailOffsetsAt(motion,now),offsets,start:now,duration:me.apple<0||me.falling?92:164,
+  motion={...motion,from,to,oldOffsets:tailOffsetsAt(motion,now),offsets,start:now,duration:me.apple<0||me.falling||me.hanging?92:164,
     oldNormal:motion.normal,oldHeading:motion.heading}
 }
 const pressed=new Set()
@@ -638,7 +642,7 @@ function stopWalking(){
   resetStick()
   pressed.clear()
   held=null
-  if(fpv&&me?.apple<0)send('stop')
+  if(fpv&&(me?.apple<0||me?.hanging))send('stop')
 }
 function mouseMode(){
   el('mouseMode').hidden=!fpv
@@ -708,6 +712,18 @@ function basis(yaw=lookYaw,pitch=lookPitch){
   const s=Math.sin(yaw),c=Math.cos(yaw),a=Math.sin(pitch),b=Math.cos(pitch)
   return [[c,0,s],[-s*a,b,c*a],[s*b,a,-c*b]]
 }
+function swingGuide(){
+  const grip=me.links[me.hanging-1]
+  const anchor=add3(World.fruitCenter(me.apple),[grip[0]*10,grip[1]*10-28,grip[2]*10])
+  let nearest=Infinity
+  for(let slot=0;slot<ends.length;slot++){
+    const i=me.tree*ends.length+slot
+    if(i===me.apple||state.ages[i]!==null||state.gone[i].length===cells.length)continue
+    const d=delta3(World.fruitCenter(i),anchor)
+    if(d[1]>=0)nearest=Math.min(nearest,Math.hypot(...d))
+  }
+  return 'Ripud · '+me.hanging+' lüli'+(Number.isFinite(nearest)?' · siht ≈ '+Math.round(nearest/10):'')
+}
 function selectExit(direction){
   return exits().map(p=>({...p,score:dot3(p.v,direction)})).sort((a,b)=>b.score-a.score)[0]
 }
@@ -725,6 +741,12 @@ function stepFPV(index){
   }
   const [right,,forward]=basis()
   const d=(index<2?forward:right).map(v=>v*([1,-1,-1,1][index]))
+  if(me.hanging&&Math.abs(d[1])<.76){
+    const len=Math.hypot(d[0],d[2])||1
+    send('swing:'+Math.round(d[0]*1000/len)+','+Math.round(d[2]*1000/len))
+    lastMove=millis()
+    return
+  }
   const p=selectExit(d)
   if(p&&p.score>.49&&p.label!=='Piir')send(p.cmd)
 
@@ -862,6 +884,21 @@ function drawFPV(){
     }
   }else{
     fruit(me.apple,[0,3,0],1)
+    if(me.hanging){
+      // Use apple-cell units for the whole tree while looking out of the fruit.
+      const here=World.fruitCenter(me.apple)
+      for(let slot=0;slot<ends.length;slot++){
+        const i=me.tree*ends.length+slot
+        if(i===me.apple||state.ages[i]!==null||state.gone[i].length===cells.length)continue
+        const center=delta3(World.fruitCenter(i),here).map((v,k)=>v/10+(k===1?3:0))
+        if(visible(center,5))fruit(i,center,1)
+      }
+      for(const part of distantMesh){
+        if(part.twig)continue
+        const poly=part.poly.map(point=>delta3(point,here).map((v,k)=>v/10+(k===1?2.8:0)))
+        surface(poly,part.leaf||['#ad613a','#874427','#c77c46'][part.wood])
+      }
+    }
     for(const chunk of state.chunks?.[me.apple]||[]){
       const offset=delta3(chunkOffset(me.apple,chunk),appleOffset(me.apple))
       fruit(me.apple,add3([0,3,0],offset.map(v=>v/10)),1,chunk)
@@ -891,7 +928,7 @@ function drawFPV(){
   stroke('#62ffce');strokeWeight(2);circle(0,0,16);point(0,0)
   noStroke();fill('#091326df');rect(-124,height*.4-17,248,34,10)
   if(me.body?.ground)orchardMap(axes)
-  fill('#ffffff');text(skin!==undefined?(targetBlock?(touchUI?'Hammusta':'Tühik · hammusta'):'Sihi õuna · R'):me.falling?'Kukud…':me.hanging?'Ripud · '+focus.label:tree?(me.body.ground?'Maapind':me.body.limb<=3?'Tüvi':'Oks'):'↑  '+focus.label,0,height*.4)
+  fill('#ffffff');text(skin!==undefined?(targetBlock?(touchUI?'Hammusta':'Tühik · hammusta'):'Sihi õuna · R'):me.falling?'Kukud…':me.hanging?swingGuide():tree?(me.body.ground?'Maapind':me.body.limb<=3?'Tüvi':'Oks'):'↑  '+focus.label,0,height*.4)
 }
 
 // Intersect screen rays with a horizontal meadow. The grass stays in world
