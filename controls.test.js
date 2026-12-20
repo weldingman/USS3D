@@ -157,21 +157,26 @@ test('flight preview matches live apple catches and ground landings without chan
   const start=[0,11,0]
   const x=launchPoint(source,start)
   const target=fruitCenter(0)
-  const speed=target.map((v,k)=>(v-x[k]-(k===1?267.5:0)))
-  for(const sign of [1,-1]){
+  for(const [sign,time] of [[1,1],[1,.5],[-1,1]]){
+    const speed=target.map((v,k)=>(v-x[k]-(k===1?267.5*time*time:0))/time)
+    const branch=sign===1&&time===1
     const velocity=[sign*speed[0],speed[1],speed[2]]
     const player={apple:source,pos:start,hanging:8,launchVelocity:velocity}
     context.snapshot=snapshot
     context.launcher=player
     const result=vm.runInContext('flightPreview(launcher,snapshot)',context)
-    assert.equal(result.apple,sign===1?0:-1)
+    if(branch){
+      assert.equal(result.tree,0)
+      assert.equal(result.limb,5)
+    }else assert.equal(result.apple,sign===1?0:-1)
     assert.ok(result.path.length>5)
     assert.deepEqual(result.path[0],x)
     p.body.x=x.slice()
     p.flight={source,velocity:velocity.slice()}
     p.apple=-1
     for(let i=0;i<60&&p.flight;i++)tick()
-    assert.equal(p.body.peel??-1,result.apple)
+    if(branch)assert.equal(p.body.limb,result.limb)
+    else assert.equal(p.body.peel??-1,result.apple)
     if(sign===-1)assert.deepEqual(result.path.at(-1),p.body.x)
     assert.equal(velocity[1],speed[1])
     leave(p);command(p,'surface');command(p,'down')

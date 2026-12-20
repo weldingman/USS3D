@@ -28,6 +28,7 @@ function leave(p,fall=false){
   delete p.exposed
   delete p.trailing
   delete p.exitApple
+  delete p.caughtLimb
   p.tree??=0
   p.length??=3
   if(fall||apples[p.body?.peel??p.apple]?.detached)p.node=0
@@ -67,7 +68,14 @@ function detachApple(i,now){
   a.releaseOffset=fruitRock(i,now,a.fallAt)
   a.detached=now
   a.fallAt=0
-  for(const rider of players.values())if(rider.body?.peel===i)rider.walk=0
+  for(const rider of players.values()){
+    if(rider.body?.peel===i)rider.walk=0
+    if(rider.apple===i){
+      swings.delete(rider)
+      rider.hanging=0
+      rider.falling=false
+    }
+  }
 }
 function fallRate(eaten){
   return 1+8*Math.max(0,eaten-1)/(cells.length-1)
@@ -128,7 +136,17 @@ function grip(a,[x,y,z]){
 function settle(p){
   const a=apples[p.apple]
   const [x,y,z]=p.pos
-  if((a.detached&&y>=bottomLayer(a.gone))||solid(a,x,y+1,z)||(!p.hanging&&!p.falling&&grip(a,p.pos))){
+  if(a.detached){
+    // Ground fruit supports the worm at its lowest remaining layer.
+    // Hollow passages can drop it to that floor, never into a swing.
+    swings.delete(p)
+    p.hanging=0
+    if(!shape.has(key(x,y,z))){toGround(p,p.apple);return}
+    const floor=bottomLayer(a.gone)
+    p.falling=y<floor&&!solid(a,x,y+1,z)&&(p.falling||!grip(a,p.pos))
+    return
+  }
+  if(solid(a,x,y+1,z)||(!p.hanging&&!p.falling&&grip(a,p.pos))){
     p.hanging=0
     p.falling=false
     return
@@ -149,7 +167,7 @@ function settle(p){
   }
   // Swing only the free portion down. Stop at a shelf of uneaten blocks.
   let free=0
-  const floor=a.detached?bottomLayer(a.gone):3+Math.floor((290-fruitCenter(p.apple)[1]-2)/10)
+  const floor=3+Math.floor((290-fruitCenter(p.apple)[1]-2)/10)
   while(free<span&&v+free<floor&&!solid(a,u,v+free+1,w))free++
   p.hanging=free===span?anchor+1:0
   p.falling=false
@@ -233,6 +251,20 @@ function fly(p){
     const hit=flightStep(x,velocity,source,available,i=>apples[i].fallAt?fruitRock(i,p.flight.time,apples[i].fallAt):null)
     if(hit){
       if(hit.apple>=0){land(p,hit.apple,hit.offset);return}
+      if(hit.tree!==undefined){
+        // Face up the trunk or inward along the branch after grabbing it.
+        const end=joints[hit.limb],start=joints[nodes[hit.limb][3]]
+        const axis=end.map((v,k)=>(v-start[k])*(hit.limb<=3?1:-1))
+        const size=Math.hypot(...axis)
+        const heading=axis.map(v=>v/size)
+        p.tree=hit.tree
+        p.body=attach(hit.local,heading)
+        if(p.body.along>.975)p.caughtLimb=p.body.limb
+        p.node=p.body.along>.5?p.body.limb:nodes[p.body.limb][3]
+        p.walk=0
+        delete p.flight
+        return
+      }
       traceTail(p)
       p.links=flattenLinks([x,...p.links],5).slice(1)
       delete p.flight
@@ -249,9 +281,14 @@ function drop(p){
     return
   }
   const [x,y,z]=p.pos
-  if(solid(apples[p.apple],x,y+1,z)){p.falling=false;return}
+  const a=apples[p.apple]
+  if(solid(a,x,y+1,z)||a.detached&&y>=bottomLayer(a.gone)){p.falling=false;return}
+  if(a.detached){
+    p.pos=[x,y+1,z]
+    traceTail(p)
+    return
+  }
   if(y>=6){
-    if(apples[p.apple].detached){toGround(p,p.apple);return}
     const [u,v,w]=fruitCenter(p.apple),[ox,,oz]=grove[p.tree]
     leave(p,true)
     p.body={ground:true,x:[ox+u+x*10,Math.min(290,v+2+(y-3)*10),oz+w+z*10],
@@ -649,7 +686,7 @@ function command(p,s){
       return
     }
     const outside=!shape.has(key(...pos))
-    if(s==='d1'&&apples[p.apple].detached&&p.pos[1]>=bottomLayer(apples[p.apple].gone)){
+    if(apples[p.apple].detached&&(outside||s==='d1'&&p.pos[1]>=bottomLayer(apples[p.apple].gone))){
       toGround(p,p.apple)
       return
     }
@@ -684,6 +721,7 @@ function command(p,s){
     p.walk=Date.now()+260
     return
   }
+  if(apples[skin]?.detached)return
   if(p.body&&/^(n\d{1,2}|d[0-3])$/.test(s)){
     p.body=null
     p.walk=0
@@ -933,12 +971,14 @@ function tick(){
           }
           const skin=p.body.peel!==undefined
           const speed=skin?.52:1
+          const previousY=p.body.x[1]
           p.body=crawl(p.body,p.drive[0]*speed,p.drive[1]*speed)
           if(skin)continue
           const {limb,along}=p.body
-          if(limb===1&&along<.045){dismount(p);break}
+          if(limb===1&&along<.045&&p.body.x[1]>previousY){dismount(p);break}
           p.node=along>.5?limb:nodes[limb][3]
-          if(ends.includes(limb)&&along>.975&&!apples[appleAt(p,limb)].reset&&!apples[appleAt(p,limb)].detached){
+          if(limb!==p.caughtLimb||along<.95)delete p.caughtLimb
+          if(!p.caughtLimb&&ends.includes(limb)&&along>.975&&!apples[appleAt(p,limb)].reset&&!apples[appleAt(p,limb)].detached){
             land(p,appleAt(p,limb))
             break
           }

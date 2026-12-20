@@ -138,6 +138,13 @@ const joints=nodes.map(([x,y,z],i)=>{
       const offset=x.map((v,k)=>v-origin[k]-center[k]-(movement?.[k]||0))
       if(Math.hypot(...offset.map((v,k)=>v/axes[k]))<=1)return {apple:i,offset}
     }
+    // Test the same tapered branches and trunk used for climbing.
+    for(const [tree,origin] of grove.entries()){
+      const local=sub(x,origin)
+      if(local[1]<-210||Math.abs(local[0])>365||Math.abs(local[2])>330)continue
+      const hit=bark(local)
+      if(hit.distance<=5)return {tree,limb:hit.limb,local}
+    }
     if(x[1]>=290){x[1]=290;return {apple:-1}}
   }
   return {bottomLayer,fruitRock,launchPoint,flightStep,grove,anchors,core,groundY,flightTime,landingTime,fruitCenter,onPeel,pickBlock,joints,radii,attach,crawl,bark,nodes,ends,points,cells,key,shape,dirs,route}

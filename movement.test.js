@@ -793,3 +793,54 @@ test('ripening keeps the remaining tail in the old ground fruit',()=>{
   assert.deepEqual(p.links,path)
   players.clear()
 })
+
+test('ground apple passages drop to the remaining floor without hanging or swinging',()=>{
+  const {apples}=require('./server')
+  const a=apples[3]
+  a.detached=Date.now()-4000
+  for(const k of ['0,3,0','0,4,0','0,5,0','0,6,0'])a.gone.add(k)
+  const p={id:0,node:11,tree:0,score:0,last:0}
+  leave(p);p.apple=3;p.pos=[0,3,0];players.set(0,p);tick()
+  command(p,'d1')
+  assert.equal(p.hanging,0)
+  command(p,'swing:1000,0');command(p,'release')
+  tick();tick()
+  assert.equal(p.hanging,0)
+  assert.equal(p.flight,undefined)
+  assert.deepEqual(p.pos,[0,6,0])
+  p.last=0;command(p,'d1')
+  assert.ok(p.body.ground)
+  players.clear()
+})
+
+test('crossing the edge of a fallen apple returns to the meadow, not the branch',()=>{
+  const p=enterFromGround()
+  p.last=0;command(p,'d2')
+  assert.equal(p.apple,-1)
+  assert.ok(p.body.ground)
+  assert.equal(p.hanging,0)
+  players.clear()
+})
+
+test('pumping a hanging tail can launch the worm to another tree and continue climbing',()=>{
+  const {apples}=require('./server')
+  const {cells}=require('./world')
+  for(const k of cells)if(Number(k.split(',')[1])>=3)apples[4].gone.add(k)
+  const p={id:0,tree:0,node:13,score:0,last:0,length:30}
+  leave(p);p.apple=4;p.pos=[0,3,0];players.set(0,p);tick()
+  for(let i=0;i<24;i++){p.last=0;command(p,'d1');tick()}
+  for(let i=0;i<23;i++){
+    command(p,i<8?'swing:-191,-982':'swing:191,982')
+    tick()
+  }
+  command(p,'release')
+  assert.ok(p.flight)
+  for(let i=0;i<60&&p.flight;i++)tick()
+  assert.equal(p.tree,1)
+  assert.equal(p.body.limb,1)
+  check(p.body)
+  const y=p.body.x[1]
+  command(p,'m1000,0');tick()
+  assert.ok(p.body.x[1]<y)
+  players.clear()
+})

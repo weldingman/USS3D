@@ -46,7 +46,7 @@ function connect(){
     state.ages??=ends.map(()=>null)
     const fromTrunk=me?.body?.limb===1
     const wasGround=!!me?.body?.ground
-    const approach=fpv&&wasGround?{eye:add3(cameraLocation(state.received),[0,-28,0]),axes:surfaceAxes()}:null
+    const approach=fpv&&wasGround&&!me.flight?{eye:add3(cameraLocation(state.received),[0,-28,0]),axes:surfaceAxes()}:null
     const oldSkin=me?.body?.peel
     const previous=me?.apple
     for(const player of state.players)if(player.exposed)joinGroundTail(player)
@@ -152,7 +152,7 @@ function connect(){
       el('hint').textContent=fpv?'Kiigu vaatesuunas · Vaata üles või alla ja liigu edasi, et muuta pikkust':'A/D ja Q/E kiigutavad · ↑/↓ muudab pikkust'
     }else if(me.flight){
       el('mode').textContent='LEND'
-      el('hint').textContent='Õuna puudutades haarad koorest kinni'
+      el('hint').textContent='Uss haarab kinni oksast, tüvest või õunast'
     }else if(me.falling)el('mode').textContent='KUKUD'
   }
   ws.onclose=e=>{
@@ -433,13 +433,13 @@ function flightPreview(player,snapshot){
   for(let step=1;step<=800;step++){
     const hit=World.flightStep(x,velocity,source,available,i=>snapshot.timers?.[i]?World.fruitRock(i,snapshot.now+step*10,snapshot.timers[i].deadline):null)
     if(hit||step%3===0)path.push(x.slice())
-    if(hit)return {path,apple:hit.apple}
+    if(hit)return {path,apple:hit.apple,tree:hit.tree,limb:hit.limb}
   }
   return null
 }
 function drawFlightPreview(ctx,project,scale=1){
   if(!preview)return
-  const color=preview.apple>=0?'#64ffd0':'#ffce60'
+  const color=preview.tree!==undefined?'#67caff':preview.apple>=0?'#64ffd0':'#ffce60'
   ctx.save()
   ctx.lineCap='round'
   ctx.beginPath()
@@ -710,9 +710,9 @@ const dot3=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2]
 const delta3=(a,b)=>a.map((v,i)=>v-b[i])
 function exits(){
   if(me.apple>=0)return dirs.map((v,i)=>{
-    if(i===1&&state.ages?.[me.apple]!=null&&me.pos[1]>=World.bottomLayer(new Set(state.gone[me.apple])))
-      return {v,cmd:'d1',label:'Maapinnale'}
     const k=key(...add3(me.pos,v))
+    if(state.ages?.[me.apple]!=null&&(!shape.has(k)||i===1&&me.pos[1]>=World.bottomLayer(new Set(state.gone[me.apple]))))
+      return {v,cmd:'d'+i,label:'Maapinnale'}
     const outside=shape.has(key(...me.pos))||i===1?'Õhk':'Piir'
     const label=me.hanging&&i===3?'Roni üles':!shape.has(k)?outside:state.gone[me.apple].includes(k)?'Tühi käik':'Söö'
     return {v,cmd:'d'+i,label}
@@ -848,6 +848,7 @@ function basis(yaw=lookYaw,pitch=lookPitch){
   return [[c,0,s],[-s*a,b,c*a],[s*b,a,-c*b]]
 }
 function swingGuide(){
+  if(preview?.tree!==undefined)return 'Puu '+(preview.tree+1)+' · '+(preview.limb<=3?'tüvi':'oks')+' · '+me.hanging+' lüli'
   const grip=me.links[me.hanging-1]
   const anchor=add3(World.fruitCenter(me.apple),[grip[0]*10,grip[1]*10-28,grip[2]*10])
   let nearest=Infinity
@@ -1032,18 +1033,22 @@ function drawFPV(){
   }else{
     fruit(me.apple,[0,3,0],1)
     if(me.hanging){
-      // Use apple-cell units for the whole tree while looking out of the fruit.
-      const here=World.fruitCenter(me.apple)
-      for(let slot=0;slot<ends.length;slot++){
-        const i=me.tree*ends.length+slot
-        if(i===me.apple||state.ages[i]!==null||state.gone[i].length===cells.length)continue
-        const center=delta3(add3(World.fruitCenter(i),rock(i)),add3(here,rock(me.apple))).map((v,k)=>v/10+(k===1?3:0))
-        if(visible(center,5))fruit(i,center,1)
-      }
-      for(const part of distantMesh){
-        if(part.twig)continue
-        const poly=part.poly.map(point=>delta3(point,here).map((v,k)=>v/10+(k===1?2.8:0)))
-        surface(poly,part.leaf||['#ad613a','#874427','#c77c46'][part.wood])
+      // Show neighboring trees in the same frame as the projected flight.
+      const here=add3(add3(grove[me.tree],World.fruitCenter(me.apple)),rock(me.apple))
+      for(const [tree,location] of grove.entries()){
+        const shift=delta3(location,here)
+        if(!visible(shift.map(v=>v/10),55))continue
+        for(let slot=0;slot<ends.length;slot++){
+          const i=tree*ends.length+slot
+          if(i===me.apple||state.ages[i]!==null||state.gone[i].length===cells.length)continue
+          const center=add3(shift,add3(World.fruitCenter(i),rock(i))).map((v,k)=>v/10+(k===1?3:0))
+          if(visible(center,5))fruit(i,center,1)
+        }
+        for(const part of distantMesh){
+          if(part.twig||!visible(add3(part.center,shift).map(v=>v/10),part.radius/10+3))continue
+          const poly=part.poly.map(point=>add3(point,shift).map((v,k)=>v/10+(k===1?2.8:0)))
+          surface(poly,part.leaf||['#ad613a','#874427','#c77c46'][part.wood])
+        }
       }
     }
     for(const chunk of state.chunks?.[me.apple]||[]){
