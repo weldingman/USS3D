@@ -428,6 +428,14 @@ function eatOnContact(p,blocked,now){
   for(const piece of scraps.values())scan(piece,true)
   if(!hit)return
   const {source,loose,i}=hit
+  eatLink(space,source,loose,i)
+  if(source!==p){
+    p.length++
+    p.links.push((p.links.at(-1)||to).slice())
+  }
+  p.score+=10
+}
+function eatLink(space,source,loose,i){
   const color=loose?source.color:source.id
   dropLinks(space,color,source.links.slice(i+1))
   if(loose){
@@ -437,11 +445,6 @@ function eatOnContact(p,blocked,now){
     source.links=source.links.slice(0,i)
     source.length=i
   }
-  if(source!==p){
-    p.length++
-    p.links.push((p.links.at(-1)||to).slice())
-  }
-  p.score+=10
 }
 function command(p,s){
   if(s==='look:off'){delete p.look;return}
@@ -630,24 +633,44 @@ function traceTail(p){
   while(p.links.length<p.length)p.links.push(p.links.at(-1)||head)
 }
 const hedgehogs=grove.map(([x,,z],i)=>({
-  x:x+260*Math.cos(i*2),z:z+260*Math.sin(i*2),angle:i*2,phase:i*2,target:null
+  x:x+260*Math.cos(i*2),z:z+260*Math.sin(i*2),angle:i*2,phase:i*2,target:null,chewUntil:0
 }))
+// The mesh's snout extends 31 units in front of the body.
+function closestFood(h,prey,now,bite){
+  const reach=bite?31:0
+  const x=h.x+reach*Math.cos(h.angle),z=h.z+reach*Math.sin(h.angle)
+  let best=null,range=bite?7.5:415
+  function consider(source,loose,point,index){
+    const d=Math.hypot(point[0]-x,point[1]-290,point[2]-z)
+    if(d>=range)return
+    range=d
+    best={source,loose,point,index}
+  }
+  for(const p of prey){
+    if(p.prickUntil>now)continue
+    for(const [j,point] of (p.links||[]).entries())consider(p,false,point,j)
+    consider(p,false,p.body.x,-1)
+  }
+  for(const piece of scraps.values()){
+    if(piece.space!=='orchard'||falls.has(piece))continue
+    for(const [j,point] of piece.links.entries())consider(piece,true,point,j)
+  }
+  return best
+}
 function hunt(now){
   const prey=[...players.values()].filter(p=>p.body?.ground&&!p.flight&&!p.falling&&
     !(p.safeUntil>now)&&!p.duel)
   for(const [i,h] of hedgehogs.entries()){
+    if(h.chewUntil>now)continue
     const [ox,,oz]=grove[i]
-    let target=null,range=415
-    for(const p of prey){
-      if(p.prickUntil>now)continue
-      const d=Math.hypot(p.body.x[0]-h.x,p.body.x[2]-h.z)
-      if(d<range){range=d;target=p}
-    }
-    h.target=target?.id??null
+    const contact=closestFood(h,prey,now,true)
+    const target=contact||closestFood(h,prey,now,false)
+    h.target=target&&!target.loose?target.source.id:null
     if(!target)h.phase+=.011
-    const [x,,z]=target?.body.x||[ox+260*Math.cos(h.phase),290,oz+260*Math.sin(h.phase)]
-    const speed=Math.min(target?8:3,Math.hypot(x-h.x,z-h.z))
-    if(speed>.01)h.angle=Math.atan2(z-h.z,x-h.x)
+    const [x,,z]=target?.point||[ox+260*Math.cos(h.phase),290,oz+260*Math.sin(h.phase)]
+    const distance=Math.hypot(x-h.x,z-h.z)
+    const speed=contact?0:target?Math.max(-8,Math.min(8,distance-31)):Math.min(3,distance)
+    if(!contact&&distance>.01)h.angle=Math.atan2(z-h.z,x-h.x)
     h.x+=speed*Math.cos(h.angle)
     h.z+=speed*Math.sin(h.angle)
     // Slide around trunks, including when prey is directly opposite.
@@ -660,12 +683,21 @@ function hunt(now){
       h.z=v+63*Math.sin(angle)
       h.angle=angle+side*Math.PI/2
     }
-    if(!target||Math.hypot(x-h.x,z-h.z)>32)continue
-    const lost=Math.min(3,Math.max(0,target.length-1))
-    target.length-=lost
-    target.links.length=target.length
-    target.prickUntil=now+3000
-    target.hedgehogBite=lost
+    const hit=contact||closestFood(h,prey,now,true)
+    if(!hit)continue
+    const {source,loose,index}=hit
+    const before=source.links.length
+    if(index>=0)eatLink('orchard',source,loose,index)
+    else{
+      // A direct head hit retains the original short-tail penalty.
+      source.length-=Math.min(3,Math.max(0,source.length-1))
+      source.links.length=source.length
+    }
+    if(!loose){
+      source.prickUntil=now+3000
+      source.hedgehogBite=before-source.length
+    }
+    h.chewUntil=now+360
     h.target=null
   }
 }
