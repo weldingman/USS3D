@@ -329,3 +329,69 @@ test('a vertical severed tail falls together, unfolds and can be eaten on the gr
   assert.deepEqual([...scraps.values()][0].links,piece.links.slice(1))
   players.clear();scraps.clear()
 })
+
+test('the free body hangs from the last apple contact, retracts and drops if cut',()=>{
+  const {apples}=require('./server')
+  const {cells,fruitCenter,grove}=require('./world')
+  const a=apples[16]
+  for(const k of cells)if(Number(k.split(',')[1])>=3)a.gone.add(k)
+  const p={id:0,tree:2,node:13,score:0,last:0}
+  leave(p);p.apple=16;p.pos=[0,3,0];players.set(0,p);tick()
+  function move(d){p.last=0;command(p,'d'+d);tick()}
+  move(1);move(1);move(1)
+  assert.equal(p.hanging,3)
+  assert.deepEqual(p.pos,[0,6,0])
+  assert.deepEqual(p.links,[[0,5,0],[0,4,0],[0,3,0]])
+  tick()
+  assert.equal(p.falling,false)
+  move(3)
+  assert.equal(p.hanging,2)
+  assert.deepEqual(p.pos,[0,5,0])
+  assert.equal(p.length,3)
+  assert.equal(p.score,0)
+  p.links.length=p.length=1
+  tick()
+  assert.equal(p.hanging,0)
+  assert.equal(p.falling,true)
+  for(let i=0;i<30;i++)tick()
+  assert.equal(p.apple,-1)
+  assert.equal(p.body.ground,true)
+  assert.equal(p.falling,false)
+  assert.equal(p.body.x[1],290)
+  assert.equal(p.body.x[0],grove[2][0]+fruitCenter(16)[0])
+  players.clear();a.gone.clear()
+})
+
+test('an unsupported sideways step swings down and losing the supporting block releases the worm',()=>{
+  const {apples}=require('./server')
+  const {cells}=require('./world')
+  const a=apples[16]
+  for(const k of cells)if(k!=='0,2,0')a.gone.add(k)
+  const p={id:0,tree:2,node:13,score:0,last:0}
+  leave(p);p.apple=16;p.pos=[0,3,0];players.set(0,p);tick()
+  command(p,'d0');tick()
+  assert.equal(p.hanging,1)
+  assert.deepEqual(p.pos,[0,4,0])
+  assert.deepEqual(p.links[0],[0,3,0])
+  a.gone.add('0,2,0');tick()
+  assert.equal(p.falling,true)
+  assert.equal(p.hanging,0)
+  players.clear();a.gone.clear()
+})
+
+test('moving down past the last gripping link releases the entire worm',()=>{
+  const {apples}=require('./server')
+  const {cells}=require('./world')
+  const a=apples[16]
+  for(const k of cells)if(Number(k.split(',')[1])>=3)a.gone.add(k)
+  const p={id:0,tree:2,node:13,score:0,last:0}
+  leave(p);p.apple=16;p.pos=[0,3,0];players.set(0,p);tick()
+  for(let i=0;i<4;i++){p.last=0;command(p,'d1');tick()}
+  assert.equal(p.hanging,0)
+  assert.equal(p.falling,true)
+  assert.equal(p.length,3)
+  for(let i=0;i<30;i++)tick()
+  assert.equal(p.body.x[1],290)
+  assert.equal(p.falling,false)
+  players.clear();a.gone.clear()
+})

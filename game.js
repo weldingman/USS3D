@@ -116,6 +116,10 @@ function connect(){
       if(!el('back').hidden)el('back').textContent=el('back').textContent.replace('E · ','')
       if(!flying(i))el('hint').textContent=fpv?'Liigu vasaku kangiga · Vaata paremal lohistades':inside?'Lohista õuna pööramiseks · FPV abil saad liikuda':'Lohista puud või puuduta õuna'
     }
+    if(me.hanging){
+      el('mode').textContent='RIPUD SABA KÜLJES · '+me.hanging+' lüli'
+      el('hint').textContent=fpv?'Vaata üles ja liigu edasi, et tagasi ronida':'Vajuta ↑, et mööda saba tagasi ronida'
+    }else if(me.falling)el('mode').textContent='KUKUD'
   }
   ws.onclose=e=>{
     stopWalking()
@@ -570,7 +574,9 @@ const delta3=(a,b)=>a.map((v,i)=>v-b[i])
 function exits(){
   if(me.apple>=0)return dirs.map((v,i)=>{
     const k=key(...add3(me.pos,v))
-    return {v,cmd:'d'+i,label:!shape.has(k)?'Piir':state.gone[me.apple].includes(k)?'Tühi käik':'Söö'}
+    const outside=shape.has(key(...me.pos))||i===1?'Õhk':'Piir'
+    const label=me.hanging&&i===3?'Roni üles':!shape.has(k)?outside:state.gone[me.apple].includes(k)?'Tühi käik':'Söö'
+    return {v,cmd:'d'+i,label}
   })
   return []
 }
@@ -806,6 +812,12 @@ function drawFPV(){
     if(piece.space===tailSpace(me)||tree&&piece.space==='orchard')drawPiece(piece,origin,surface,(p,r)=>visible(p,r)&&camera(p)[2]<950)
   }
   for(const player of state.players){
+    if(tree&&player.apple>=0&&(player.hanging||player.falling)){
+      const center=delta3(add3(grove[player.tree],add3(World.fruitCenter(player.apple),appleOffset(player.apple))),origin)
+      const outside=([x,y,z])=>add3(center,[x*10,(y-3)*10+2,z*10])
+      drawWorm3D(player,outside(player.pos),origin,surface,camera,visible,axes,eye,tags,player.links.map(outside))
+      continue
+    }
     if(player.apple!==me.apple)continue
     const own=player.id===id
     const head=own?(tree&&skin===undefined&&!me.body.ground?sway(base):base):delta3(playerPosition(player),origin)
@@ -879,7 +891,7 @@ function drawFPV(){
   stroke('#62ffce');strokeWeight(2);circle(0,0,16);point(0,0)
   noStroke();fill('#091326df');rect(-124,height*.4-17,248,34,10)
   if(me.body?.ground)orchardMap(axes)
-  fill('#ffffff');text(skin!==undefined?(targetBlock?(touchUI?'Hammusta':'Tühik · hammusta'):'Sihi õuna · R'):me.falling?'Kukud…':tree?(me.body.ground?'Maapind':me.body.limb<=3?'Tüvi':'Oks'):'↑  '+focus.label,0,height*.4)
+  fill('#ffffff');text(skin!==undefined?(targetBlock?(touchUI?'Hammusta':'Tühik · hammusta'):'Sihi õuna · R'):me.falling?'Kukud…':me.hanging?'Ripud · '+focus.label:tree?(me.body.ground?'Maapind':me.body.limb<=3?'Tüvi':'Oks'):'↑  '+focus.label,0,height*.4)
 }
 
 // Intersect screen rays with a horizontal meadow. The grass stays in world
@@ -999,7 +1011,7 @@ function drawWorm3D(player,head,origin,surface,camera,visible,axes,eye,tags,loca
   const path=tails.get(player.id)?.path
   if(!path)return
   const inside=me.apple>=0
-  const radius=inside?.16:player.body?.peel!==undefined?1.8:4.2
+  const radius=inside?.16:player.apple>=0?1.6:player.body?.peel!==undefined?1.8:4.2
   const shade=wormShade(player.id)
   const points=[head]
   for(const pos of localTail||path.slice(1).map(point=>delta3(point,origin))){
@@ -1020,7 +1032,7 @@ function drawWorm3D(player,head,origin,surface,camera,visible,axes,eye,tags,loca
     // Keep the neck above the bark when the camera looks straight down.
     heading=player.body?surfaceAxes(player.body,yaw,pitch*.46,own?motion:null)[2]:gaze
   }
-  if(Math.hypot(...right)<.5)right=axes[0]
+  if(!(Math.hypot(...right)>.5))right=abs(heading[0])<.9?[1,0,0]:[0,0,1]
   const up=norm3(cross3(heading,right))
   const center=inside?head:head.map((v,i)=>v+normal[i]*radius*.65+heading[i]*radius*.38)
   const view=camera(center)

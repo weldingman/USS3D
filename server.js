@@ -21,7 +21,9 @@ function leave(p,fall=false){
   p.length??=3
   if(fall||apples[p.body?.peel??p.apple]?.detached)p.node=0
   p.apple=-1
+  p.hanging=0
   p.falling=false
+  delete p.fallSpeed
   p.path=[]
   p.progress=0
   p.body=null
@@ -52,6 +54,7 @@ function bite(p,pos){
   const a=apples[p.apple]
   if(a.gone.has(key(...pos)))return
   p.pos=pos
+  p.hanging=0
   a.gone.add(key(...pos))
   p.score+=10
   p.length++
@@ -78,19 +81,69 @@ function enter(p){
   p.falling=false
   bite(p,entry)
 }
-function drop(p){
+function solid(a,x,y,z){
+  const k=key(x,y,z)
+  return shape.has(k)&&!a.gone.has(k)
+}
+function grip(a,[x,y,z]){
+  // Ignore the fractional, coiled starter links until they occupy a real cell.
+  return shape.has(key(x,y,z))&&dirs.some(([u,v,w])=>solid(a,x+u,y+v,z+w))
+}
+function settle(p){
+  const a=apples[p.apple]
   const [x,y,z]=p.pos
-  const next=[x,y+1,z]
-  if(y>=6){
-    if(apples[p.apple].detached)toGround(p,p.apple)
-    else leave(p,true)
+  if(solid(a,x,y+1,z)||(!p.hanging&&!p.falling&&grip(a,p.pos))){
+    p.hanging=0
+    p.falling=false
     return
   }
-  if(shape.has(key(...next))&&!apples[p.apple].gone.has(key(...next))){
-    p.falling=false
-  }else{
-    p.pos=next
+  const anchor=p.links.findIndex(v=>grip(a,v))
+  if(anchor<0){
+    p.hanging=0
+    p.falling=true
+    return
   }
+  let [u,v,w]=p.links[anchor]
+  let span=anchor+1
+  if(solid(a,u,v+1,w)){
+    // A solid ledge blocks the vertical line directly under the grip.
+    // Keep the first unsupported segment over its edge.
+    ;[u,v,w]=anchor?p.links[anchor-1]:p.pos
+    span--
+  }
+  // Swing only the free portion down. Stop at a shelf of uneaten blocks.
+  let free=0
+  const floor=a.detached?6:3+Math.floor((290-fruitCenter(p.apple)[1]-2)/10)
+  while(free<span&&v+free<floor&&!solid(a,u,v+free+1,w))free++
+  p.hanging=free===span?anchor+1:0
+  p.falling=false
+  p.pos=[u,v+free,w]
+  p.tailHead=p.pos.slice()
+  for(let i=0;i<anchor;i++)p.links[i]=[u,v+Math.max(0,free-i-1),w]
+}
+function drop(p){
+  if(p.body?.ground){
+    p.fallSpeed+=4.33
+    p.body.x[1]=Math.min(290,p.body.x[1]+p.fallSpeed)
+    if(p.body.x[1]===290){p.falling=false;delete p.fallSpeed}
+    return
+  }
+  const [x,y,z]=p.pos
+  if(solid(apples[p.apple],x,y+1,z)){p.falling=false;return}
+  if(y>=6){
+    if(apples[p.apple].detached){toGround(p,p.apple);return}
+    const [u,v,w]=fruitCenter(p.apple),[ox,,oz]=grove[p.tree]
+    leave(p,true)
+    p.body={ground:true,x:[ox+u+x*10,Math.min(290,v+2+(y-3)*10),oz+w+z*10],
+      n:[0,-1,0],forward:[0,0,-1]}
+    p.falling=true
+    p.fallSpeed=10
+    return
+  }
+  // With no grip, the whole body falls instead of leaving a new tail trail.
+  p.pos=[x,y+1,z]
+  p.links=p.links.map(([u,v,w])=>[u,v+1,w])
+  p.tailHead=p.pos.slice()
 }
 function land(p,i,offset=[0,-1,0]){
   leave(p)
@@ -314,6 +367,7 @@ function command(p,s){
     return
   }
   if(inFlight(p.body?.peel??p.apple))return
+  if(p.falling&&p.body?.ground)return
   if(s==='down'&&p.body?.limb===1&&p.body.along<.4){dismount(p);return}
   const riding=p.body?.peel??p.apple
   if((s==='ground'||s==='back')&&apples[riding]?.detached){
@@ -359,10 +413,22 @@ function command(p,s){
     if(p.falling||!/^d[0-5]$/.test(s)||Date.now()-p.last<75)return
     p.last=Date.now()
     const pos=p.pos.map((v,i)=>v+dirs[+s[1]][i])
-    if(!shape.has(key(...pos)))return
-    if(apples[p.apple].gone.has(key(...pos))){
+    if(p.hanging&&s==='d3'){
+      // Retract along the suspended section without biting our own neck.
+      p.pos=p.links.shift()
+      p.tailHead=p.pos.slice()
+      p.links.push(p.links.at(-1)||p.pos)
+      p.hanging--
+      return
+    }
+    const outside=!shape.has(key(...pos))
+    if(s==='d1'&&fruitCenter(p.apple)[1]+2+(pos[1]-3)*10>290)return
+    if(outside&&!shape.has(key(...p.pos))&&s!=='d1')return
+    if(outside||apples[p.apple].gone.has(key(...pos))){
       p.pos=pos
       p.falling=true
+      traceTail(p)
+      settle(p)
     }else bite(p,pos)
     return
   }
@@ -500,6 +566,7 @@ function tick(){
   for(const p of players.values())traceTail(p)
   const now=Date.now(),blocked=resolveHeads(now)
   for(const p of players.values())eatOnContact(p,blocked,now)
+  for(const p of players.values())if(p.apple>=0&&!inFlight(p.apple))settle(p)
   const snapshots=[...players.values()].map(({tailSpace,tailHead,links,...p})=>({
     ...p,trail:links.slice(0,5),links:links.map(v=>v.map(x=>Math.round(x*100)/100))
   }))
