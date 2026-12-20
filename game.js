@@ -28,6 +28,10 @@ function connect(){
       if(nickname.value)send('name:'+nickname.value)
       return
     }
+    for(const [i,h] of (data.hedgehogs||[]).entries()){
+      const prev=state?.hedgehogs?.[i]
+      h.from=prev?[prev.x,prev.z]:[h.x,h.z]
+    }
     state=data
     state.received=performance.now()
     state.ages??=ends.map(()=>null)
@@ -51,6 +55,13 @@ function connect(){
         lastLook=''
         if(fpv)aimForward()
       }
+    }
+    if(me.hedgehogBite!==undefined){
+      const notice=el('duel')
+      notice.textContent=(me.hedgehogBite?'Siil hammustas! −'+me.hedgehogBite+' lüli':'Siil tabas sind!')+' · Kaitse 3 s'
+      notice.hidden=false
+      clearTimeout(notice.timer)
+      notice.timer=setTimeout(()=>notice.hidden=true,2300)
     }
     trackTails()
     const changedGround=wasGround!==!!me.body?.ground
@@ -118,6 +129,10 @@ function connect(){
       el('eat').textContent='Hammusta'
       if(!el('back').hidden)el('back').textContent=el('back').textContent.replace('E · ','')
       if(!flying(i))el('hint').textContent=fpv?'Liigu vasaku kangiga · Vaata paremal lohistades':inside?'Lohista õuna pööramiseks · FPV abil saad liikuda':'Lohista puud või puuduta õuna'
+    }
+    if(state.hedgehogs?.some(h=>h.target===id)){
+      el('mode').textContent='SIIL JÄLITAB SIND!'
+      el('hint').textContent='Põgene puu või õuna otsa'
     }
     if(me.hanging){
       el('mode').textContent=swingGuide()
@@ -438,6 +453,7 @@ function orchard(){
     const l=.65+.26*nz-.3*ny-.15*nx+.04*part.wood
     face(poly,'rgb('+[185,101,54].map(v=>Math.round(v*l)).join(',')+')')
   }
+  drawHedgehogs(grove[me.tree],(poly,color)=>face(poly.map(project),color),p=>Math.hypot(...p)<565)
   const offsets=corners.map(v=>project(v.map(x=>x*5)))
   const visible=dirs.map((d,i)=>({i,n:project(d)})).filter(f=>f.n[2]>.0001)
   ends.forEach((n,slot)=>{
@@ -889,6 +905,7 @@ function drawFPV(){
   }
   const tags=[]
   const origin=originForTail(skin)
+  if(tree)drawHedgehogs(origin,surface,p=>visible(p,46)&&camera(p)[2]<770)
   for(const piece of state.scraps||[]){
     if(piece.space===tailSpace(me)||tree&&piece.space==='orchard')drawPiece(piece,origin,surface,(p,r)=>visible(p,r)&&camera(p)[2]<950)
   }
@@ -994,7 +1011,76 @@ function drawFPV(){
   stroke('#62ffce');strokeWeight(2);circle(0,0,16);point(0,0)
   noStroke();fill('#091326df');rect(-124,height*.4-17,248,34,10)
   if(me.body?.ground)orchardMap(axes)
-  fill('#ffffff');text(skin!==undefined?(targetBlock?(touchUI?'Hammusta':'Tühik · hammusta'):'Sihi õuna · R'):me.flight?'Lend':me.falling?'Kukud…':me.hanging?swingGuide():tree?(me.body.ground?'Maapind':me.body.limb<=3?'Tüvi':'Oks'):'↑  '+focus.label,0,height*.4)
+  fill('#ffffff');text(skin!==undefined?(targetBlock?(touchUI?'Hammusta':'Tühik · hammusta'):'Sihi õuna · R'):me.flight?'Lend':state.hedgehogs?.some(h=>h.target===id)?'Siil jälitab sind!':me.falling?'Kukud…':me.hanging?swingGuide():tree?(me.body.ground?'Maapind':me.body.limb<=3?'Tüvi':'Oks'):'↑  '+focus.label,0,height*.4)
+}
+
+// Local coordinates: snout along +X, height above the grass along +Y.
+function hedgehogMesh(){
+  const faces=[]
+  function ball(x,y,z,a,b,c,palette,n=8){
+    let prev
+    for(let j=0;j<=4;j++){
+      const lat=(j/4-.5)*Math.PI
+      const ring=Array.from({length:n},(_,k)=>{
+        const t=k*2*Math.PI/n
+        return [x+a*Math.cos(lat)*Math.cos(t),y+b*Math.sin(lat),z+c*Math.cos(lat)*Math.sin(t)]
+      })
+      if(prev)for(let k=0;k<n;k++){
+        const m=(k+1)%n
+        faces.push([[prev[k],prev[m],ring[m],ring[k]],palette[j-1]])
+      }
+      prev=ring
+    }
+  }
+  const coat=['#412a24','#603c2b','#875436','#af7747']
+  const cream=['#915336','#c68453','#eab579','#ffda98']
+  const black=['#100f19','#231920','#33242a','#58414a']
+  ball(-3,15,0,21,15,16,coat,12)
+  // Staggered rows of two-tone quills.
+  for(let row=0;row<6;row++){
+    const x=-19+row*5.7,r=Math.sqrt(1-((x+3)/21)**2)
+    for(let j=0;j<10;j++){
+      const t=(j+.5*(row%2))*Math.PI/9.5
+      const u=Math.sin(t),v=Math.cos(t)
+      const root=[x,15+14*r*u,15*r*v]
+      const tip=[x-6,root[1]+u*9,root[2]+v*9]
+      const base=[[x-4,root[1],root[2]],[x+3,root[1]+3*v,root[2]-3*u],[x+3,root[1]-3*v,root[2]+3*u]]
+      for(let k=0;k<3;k++){
+        const a=base[k],b=base[(k+1)%3]
+        const c=mix3(a,tip,.65),d=mix3(b,tip,.65)
+        faces.push([[a,b,d,c],coat[k]],[[c,d,tip],k===0?'#c79358':'#ffdb98'])
+      }
+    }
+  }
+  ball(15,14,0,13,11,12,cream)
+  ball(24,11,0,8,6,7,cream)
+  ball(31,12,0,3.8,3.5,4,black)
+  for(const side of [-1,1]){
+    ball(12,23,side*10,4,5,3,coat,6)
+    ball(15,23,side*10,2,3,2,cream,6)
+    ball(23,17,side*8,3,3,3,black,6)
+    ball(25,18.3,side*9.4,.85,.85,.85,Array(4).fill('#fffaf0'),4)
+  }
+  return faces
+}
+let hogMesh
+function drawHedgehogs(origin,surface,visible){
+  const t=Math.min(1,(performance.now()-state.received)/90)
+  for(const h of state.hedgehogs||[]){
+    const base=delta3([h.from[0]+(h.x-h.from[0])*t,290,h.from[1]+(h.z-h.from[1])*t],origin)
+    if(!visible(base))continue
+    hogMesh??=hedgehogMesh()
+    const c=Math.cos(h.angle),s=Math.sin(h.angle)
+    const stride=Math.sin(breezeTime*(h.target===null?10:21))
+    const local=([x,y,z])=>[base[0]+x*c-z*s,base[1]-y-Math.abs(stride),base[2]+x*s+z*c]
+    for(const [poly,color] of hogMesh)surface(poly.map(local),color)
+    for(const x of [-12,11])for(const z of [-8,8]){
+      const step=stride*Math.sign(x*z)
+      const foot=x+step*4,lift=Math.max(0,step*3)
+      const toe=[[foot-4,lift,z-3],[foot+5,lift,z-3],[foot+5,lift,z+3],[foot-4,lift,z+3]]
+      for(let j=0;j<4;j++)surface([toe[j],toe[(j+1)%4],[x,12,z]].map(local),'#60382b')
+    }
+  }
 }
 
 // Intersect screen rays with a horizontal meadow. The grass stays in world
@@ -1052,6 +1138,13 @@ function orchardMap(axes,large=false){
       if(state.ages[k]===null||state.gone[k].length===cells.length)return
       fill('#ff5864');circle(...mapPoint(add3(p,joints[n])),5)
     })
+  }
+  for(const h of state.hedgehogs||[]){
+    const [u,v]=mapPoint([h.x,290,h.z])
+    stroke('#321a13');strokeWeight(1)
+    fill(h.target===id?'#ff5257':'#ffc069')
+    circle(u,v,8)
+    if(h.target===id){noFill();stroke('#ff8670');circle(u,v,13)}
   }
   const [x,y]=mapPoint(me.body.x)
   translate(x,y)

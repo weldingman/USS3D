@@ -629,6 +629,46 @@ function traceTail(p){
   }
   while(p.links.length<p.length)p.links.push(p.links.at(-1)||head)
 }
+const hedgehogs=grove.map(([x,,z],i)=>({
+  x:x+260*Math.cos(i*2),z:z+260*Math.sin(i*2),angle:i*2,phase:i*2,target:null
+}))
+function hunt(now){
+  const prey=[...players.values()].filter(p=>p.body?.ground&&!p.flight&&!p.falling&&
+    !(p.safeUntil>now)&&!p.duel)
+  for(const [i,h] of hedgehogs.entries()){
+    const [ox,,oz]=grove[i]
+    let target=null,range=415
+    for(const p of prey){
+      if(p.prickUntil>now)continue
+      const d=Math.hypot(p.body.x[0]-h.x,p.body.x[2]-h.z)
+      if(d<range){range=d;target=p}
+    }
+    h.target=target?.id??null
+    if(!target)h.phase+=.011
+    const [x,,z]=target?.body.x||[ox+260*Math.cos(h.phase),290,oz+260*Math.sin(h.phase)]
+    const speed=Math.min(target?8:3,Math.hypot(x-h.x,z-h.z))
+    if(speed>.01)h.angle=Math.atan2(z-h.z,x-h.x)
+    h.x+=speed*Math.cos(h.angle)
+    h.z+=speed*Math.sin(h.angle)
+    // Slide around trunks, including when prey is directly opposite.
+    for(const [u,,v] of grove){
+      const dx=h.x-u,dz=h.z-v,d=Math.hypot(dx,dz)
+      if(d>=63)continue
+      const side=dx*(z-v)-dz*(x-u)<0?-1:1
+      const angle=Math.atan2(dz,dx)+side*speed/63
+      h.x=u+63*Math.cos(angle)
+      h.z=v+63*Math.sin(angle)
+      h.angle=angle+side*Math.PI/2
+    }
+    if(!target||Math.hypot(x-h.x,z-h.z)>32)continue
+    const lost=Math.min(3,Math.max(0,target.length-1))
+    target.length-=lost
+    target.links.length=target.length
+    target.prickUntil=now+3000
+    target.hedgehogBite=lost
+    h.target=null
+  }
+}
 function tick(){
   updateFalls(Date.now())
   for(const [i,a] of apples.entries())if(a.reset&&Date.now()>=a.reset){
@@ -677,18 +717,19 @@ function tick(){
     settle(p)
     swing(p,now)
   }
+  hunt(now)
   const snapshots=[...players.values()].map(player=>{
     const {tailSpace,tailHead,links,...p}=player
     if(p.hanging)p.launchVelocity=swings.get(player)?.velocity||[0,0,0]
     return {...p,trail:links.slice(0,5),links:links.map(v=>v.map(x=>Math.round(x*100)/100))}
   })
-  for(const p of players.values())delete p.duel
+  for(const p of players.values()){delete p.duel;delete p.hedgehogBite}
   const chunks=apples.map(a=>a.chunks.map(({blocks,bottom,start})=>({blocks,bottom,age:(now-start)/1000})))
-  const msg=JSON.stringify({chunks,scraps:[...scraps.values()],players:snapshots,ages:apples.map(a=>a.detached?(Date.now()-a.detached)/1000:null),gone:apples.map(a=>[...a.gone])})
+  const msg=JSON.stringify({hedgehogs,chunks,scraps:[...scraps.values()],players:snapshots,ages:apples.map(a=>a.detached?(Date.now()-a.detached)/1000:null),gone:apples.map(a=>[...a.gone])})
   for(const ws of wss.clients)if(ws.readyState===1&&ws.bufferedAmount<65536)ws.send(msg)
 }
 if(require.main===module){
   server.listen(process.env.PORT||3000,()=>console.log('Port',server.address().port))
   setInterval(tick,90)
 }
-module.exports={command,tick,players,leave,land,apples,scraps,dropLinks,updateFalls}
+module.exports={command,tick,players,leave,land,apples,scraps,dropLinks,updateFalls,hedgehogs,hunt}

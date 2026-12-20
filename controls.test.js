@@ -180,3 +180,22 @@ test('flight preview matches live apple catches and ground landings without chan
   assert.equal(vm.runInContext('flightPreview(launcher,snapshot)',context),null)
   players.clear()
 })
+
+test('the 3D hedgehog renders finite faces at different headings',()=>{
+  const {context}=setupControls()
+  const faces=[]
+  context.collect=(poly,color)=>faces.push({poly,color})
+  vm.runInContext(`
+    state={received:performance.now(),hedgehogs:[
+      {from:[10,30],x:15,z:30,angle:0,target:null},
+      {from:[50,60],x:50,z:66,angle:Math.PI/2,target:0}
+    ]}
+    drawHedgehogs([0,0,0],collect,()=>true)
+  `,context)
+  assert.ok(faces.length>500)
+  for(const {poly,color} of faces){
+    assert.match(color,/^#[0-9a-f]{6}$/i)
+    assert.ok(poly.every(point=>point.length===3&&point.every(Number.isFinite)))
+  }
+  players.clear()
+})

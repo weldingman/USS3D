@@ -1,6 +1,9 @@
 const test=require('node:test')
 const assert=require('node:assert/strict')
-const {command,tick,leave,players}=require('./server')
+const {command,tick,leave,players,hedgehogs}=require('./server')
+// Patrol positions must not leak from one movement scenario into the next.
+const initialPatrol=hedgehogs.map(h=>({...h}))
+test.beforeEach(()=>hedgehogs.forEach((h,i)=>Object.assign(h,initialPatrol[i])))
 const {attach,crawl,bark,joints}=require('./world')
 function check(body){
   assert.ok(Math.abs(bark(body.x).distance)<.02)
@@ -457,4 +460,43 @@ test('releasing an eight-link swing carries the worm to another apple or down to
     players.clear()
   }
   a.gone.clear();target.detached=old
+})
+
+test('hedgehogs chase the nearest grounded worm and ignore flight, bark and apple peel',()=>{
+  const {hedgehogs,hunt,land}=require('./server')
+  const h=hedgehogs[0]
+  Object.assign(h,{x:260,z:0})
+  const near=groundPlayer(0,350,0,[1,0,0])
+  const far=groundPlayer(1,450,0,[1,0,0])
+  const flying=groundPlayer(2,265,0,[1,0,0])
+  flying.flight={source:2,velocity:[0,0,0]}
+  hunt(100)
+  assert.equal(h.target,0)
+  assert.equal(h.x,268)
+  land(near,3)
+  hunt(190)
+  assert.equal(h.target,1)
+  leave(far,true);command(far,'surface')
+  hunt(280)
+  assert.equal(h.target,null)
+  players.clear()
+})
+
+test('hedgehog contact removes up to three links and grants shared bite protection',()=>{
+  const {hedgehogs,hunt}=require('./server')
+  const p=groundPlayer(0,260,0,[1,0,0])
+  p.length=5
+  p.links=Array.from({length:5},(_,i)=>[255-5*i,290,0])
+  for(const h of hedgehogs)Object.assign(h,{x:235,z:0})
+  hunt(1000)
+  assert.equal(p.length,2)
+  assert.equal(p.links.length,2)
+  assert.equal(p.hedgehogBite,3)
+  hunt(3999)
+  assert.equal(p.length,2)
+  hunt(4000)
+  assert.equal(p.length,1)
+  assert.equal(p.hedgehogBite,1)
+  assert.equal(p.links.length,1)
+  players.clear()
 })
