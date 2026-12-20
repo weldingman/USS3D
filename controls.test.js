@@ -14,7 +14,7 @@ test('held W keeps moving without animation frames and release stops immediately
   const context=vm.createContext({
     World:require('./world'),window:{addEventListener:listen},
     document:{createElement:()=>({style:{}}),getElementById:()=>({replaceChildren(){},style:{},classList:{add(){}}}),addEventListener:listen},
-    performance,
+    performance,HALF_PI:Math.PI/2,constrain:(v,a,b)=>Math.max(a,Math.min(v,b)),
     location:{protocol:'http:',host:'localhost'},
     WebSocket:class{readyState=1;send(s){command(p,s)}},
     setInterval(fn,ms){pulse=fn;period=ms},
@@ -22,6 +22,20 @@ test('held W keeps moving without animation frames and release stops immediately
   })
   vm.runInContext(fs.readFileSync(__dirname+'/game.js','utf8'),context)
   vm.runInContext('fpv=true;me=player',context)
+  vm.runInContext(`
+    origin=[0,0]
+    stick.getBoundingClientRect=()=>({left:0,top:0,width:100,height:100})
+    stick.setPointerCapture=arena.setPointerCapture=()=>{}
+    const finger={pointerId:1,clientX:50,clientY:10,stopPropagation(){}}
+    stick.onpointerdown(finger)
+    arena.onpointerdown({...finger,pointerId:2,pointerType:'touch'})
+    arena.onpointermove({...finger,pointerId:2,clientX:85})
+  `,context)
+  pulse()
+  assert.ok(p.walk)
+  assert.ok(vm.runInContext('lookYaw>0 && stickF>.9',context))
+  vm.runInContext('stick.onpointerup(finger);lookYaw=lookPitch=0;drag=null',context)
+  assert.equal(p.walk,0)
   listeners.keydown({code:'KeyW',preventDefault(){}})
   let position=p.body.x
   assert.ok(period<90)

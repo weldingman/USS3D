@@ -247,3 +247,17 @@ test('equal heads pass without cutting each other',()=>{
   assert.equal(a.score+b.score,0)
   players.clear()
 })
+test('eating the central column detaches an apple with intact stem support',()=>{
+  const p={id:0,node:5,tree:2,score:0,last:0}
+  leave(p);players.set(0,p);command(p,'n5')
+  const a=require('./server').apples[p.apple]
+  for(const d of [1,0,1,1]){p.last=0;command(p,'d'+d)}
+  assert.equal(a.detached,0)
+  p.last=0;command(p,'d1')
+  assert.ok(a.detached)
+  assert.ok(!a.gone.has('1,0,0'))
+  a.detached-=3000
+  command(p,'ground')
+  assert.ok(p.body.ground)
+  players.clear()
+})

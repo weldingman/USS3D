@@ -9,7 +9,7 @@ const server = http.createServer((req,res)=>{
   fs.createReadStream(__dirname+'/'+path).pipe(res)
 })
 const wss = new WebSocketServer({server,maxPayload:256})
-const {grove,anchors,landingTime,fruitCenter,onPeel,pickBlock,joints,attach,crawl,nodes,ends,cells,shape,key,dirs,route,points}=require('./world')
+const {grove,anchors,core,landingTime,fruitCenter,onPeel,pickBlock,joints,attach,crawl,nodes,ends,cells,shape,key,dirs,route,points}=require('./world')
 const players=new Map()
 const apples=grove.flatMap(()=>ends).map(()=>({gone:new Set(),reset:0,detached:0}))
 function appleAt(p,node){
@@ -35,7 +35,7 @@ function bite(p,pos){
   p.score+=10
   p.length++
   traceTail(p)
-  if(!a.detached&&anchors.every(k=>a.gone.has(k))){
+  if(!a.detached&&[anchors,core].some(group=>group.every(k=>a.gone.has(k)))){
     a.detached=Date.now()
     for(const rider of players.values())if(rider.body?.peel===p.apple)rider.walk=0
   }

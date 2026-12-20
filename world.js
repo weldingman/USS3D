@@ -13,6 +13,7 @@ const World=(()=>{
   for(let z=-2;z<=2;z++)for(let y=0;y<7;y++)for(let x=-3;x<=3;x++){
     if(x*x+(y-2.8)**2+1.65*z*z<=12.6 && !(x===0&&y===0))cells.push(key(x,y,z))
   }
+  const core=['0,2,0','0,3,0','0,4,0']
   const anchors=['-1,0,0','1,0,0','0,1,0']
   const groundY=255
   const flightTime=i=>Math.sqrt(2*(groundY-fruitCenter(i)[1])/535)
@@ -109,6 +110,6 @@ const joints=nodes.map(([x,y,z],i)=>{
     next.forward=unit(plus(forward,plus(n,next.n,1),-dot(forward,next.n)/(1+dot(n,next.n))))
     return next
   }
-  return {grove,anchors,groundY,flightTime,landingTime,fruitCenter,onPeel,pickBlock,joints,radii,attach,crawl,bark,nodes,ends,points,cells,key,shape,dirs,route}
+  return {grove,anchors,core,groundY,flightTime,landingTime,fruitCenter,onPeel,pickBlock,joints,radii,attach,crawl,bark,nodes,ends,points,cells,key,shape,dirs,route}
 })()
 if(typeof module!=='undefined')module.exports=World

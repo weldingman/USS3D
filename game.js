@@ -3,6 +3,7 @@ const {grove,nodes,ends,points,cells,shape,key,dirs}=World
 const colors=['#55ffb9','#58caff','#ffd45e','#c899ff','#ff8eb6','#a7ff53','#ff9845','#ffffff']
 let ws,id,me,state,unit,origin,cell
 function send(s){if(ws?.readyState===1)ws.send(s)}
+const touchUI=typeof matchMedia==='function'&&matchMedia('(any-pointer:coarse), (max-width:760px)').matches
 const nickname=el('nickname')
 try{nickname.value=localStorage.getItem('wormName')||''}catch{}
 nickname.oninput=()=>{
@@ -61,7 +62,7 @@ function connect(){
         climbBlend={start:state.received,eye:delta3(approach.eye,grove[me.tree]),axes:approach.axes}
         lookYaw=0
         lookPitch=.22
-        if(pressed.has('KeyW')||pressed.has('ArrowUp'))stepFPV(0)
+        if(stickF>.2||pressed.has('KeyW')||pressed.has('ArrowUp'))stepFPV(0)
         else stopWalking()
       }else if(changedGround||previous!==me.apple||oldSkin!==me.body?.peel){
         climbBlend=null
@@ -92,7 +93,7 @@ function connect(){
     el('hint').textContent=skin?(fpv?'WASD · roni koorel  /  Sihi kuubikut ja vajuta tühikut  /  R · vaata alla':'B · naase õunakoorele'):fpv?(me.falling?'Kukud…':(freeMouse?'Liiguta hiirt':'Lohista vaatamiseks')+' · WASD liigub · M vahetab hiirerežiimi'):inside?(me.falling?'Kukud…':'Lohista õuna pööramiseks · Q/E liigub sügavuti · V vahetab vaadet'):(me.path.length?'Ronid mööda oksi…':'Lohista puu pööramiseks · Klõpsa oksal või õunal · R taastab eestvaate')
     const i=riding(me)
     if(i>=0&&state.ages[i]!==null){
-      if(flying(i)){stopWalking();el('hint').textContent='Vars murdus! Õun kukub koos ussiga…'}
+      if(flying(i)){stopWalking();el('hint').textContent='Õun kukub koos ussiga…'}
       el('back').textContent=fpv?'E · Maapinnale':'Maapinnale'
       if(fpv&&!flying(i))el('hint').textContent+=' · E väljub maapinnale'
     }else el('back').textContent='↩ Puule'
@@ -109,6 +110,12 @@ function connect(){
     }
     if(i>=0)el('mode').textContent+=(state.ages[i]===null?' · KINNITUS '+World.anchors.filter(k=>!state.gone[i].includes(k)).length+'/3':flying(i)?' · KUKUB':' · MAAS')
     if(fpv&&i<0)el('hint').textContent+=' · Saba söömiseks puuduta seda peaga'
+    if(i>=0&&state.ages[i]===null)el('mode').textContent+=' · SÜDAMIK '+World.core.filter(k=>!state.gone[i].includes(k)).length+'/3'
+    if(touchUI){
+      el('eat').textContent='Hammusta'
+      if(!el('back').hidden)el('back').textContent=el('back').textContent.replace('E · ','')
+      if(!flying(i))el('hint').textContent=fpv?'Liigu vasaku kangiga · Vaata paremal lohistades':inside?'Lohista õuna pööramiseks · FPV abil saad liikuda':'Lohista puud või puuduta õuna'
+    }
   }
   ws.onclose=e=>{
     stopWalking()
@@ -223,7 +230,7 @@ arena.onpointerup=e=>{
   }
   drag=null
 }
-arena.onlostpointercapture=()=>drag=null
+arena.onlostpointercapture=e=>{if(drag?.id===e.pointerId)drag=null}
 function worm(x,y,r,c){
   noStroke();fill('#09233a');circle(x,y,r*2.35)
   fill(c);circle(x,y,r*2)
@@ -451,7 +458,7 @@ function insideApple(){
     const near=dist(x,y,head[0],head[1])/cell
     const fade=z>head[2]+2 && near<1.46
     const alpha=fade?.10:mode===1?(v.z===me.pos[2]?.84:.105):1
-    const rgb=state.ages[me.apple]===null&&World.anchors.includes(v.k)?[255,160,20]:v.skin?[246,48+6*(3-v.y),69]:[255,211,124]
+    const rgb=state.ages[me.apple]===null&&World.core.includes(v.k)?[201,122,55]:state.ages[me.apple]===null&&World.anchors.includes(v.k)?[255,160,20]:v.skin?[246,48+6*(3-v.y),69]:[255,211,124]
     blocks.push({x,y,z,alpha,rgb})
   }
   // Stem and leaf are attached to the top of the rotating volume.
@@ -593,6 +600,7 @@ function updateMotion(previous){
 const pressed=new Set()
 let freeMouse=false
 function stopWalking(){
+  resetStick()
   pressed.clear()
   held=null
   if(fpv&&me?.apple<0)send('stop')
@@ -612,9 +620,10 @@ el('mouseMode').onclick=()=>{
 el('fpv').onclick=()=>{
   stopWalking()
   fpv=!fpv
+  el('stick').hidden=!fpv
   drag=motion=climbBlend=null
   frameRate(fpv?60:25)
-  el('fpv').textContent=fpv?'B · Üldvaade':'B · FPV'
+  el('fpv').textContent=(touchUI?'':'B · ')+(fpv?'Üldvaade':'FPV')
   if(fpv)aimForward()
   else send('look:off')
   lastLook=''
@@ -671,8 +680,8 @@ function stepFPV(index){
   if(me.falling)return
   if(me.apple<0){
     const active=(k,a)=>Number(pressed.has(k)||pressed.has(a))
-    const f=active('KeyW','ArrowUp')-active('KeyS','ArrowDown')
-    const r=active('KeyD','ArrowRight')-active('KeyA','ArrowLeft')
+    const f=stickF+active('KeyW','ArrowUp')-active('KeyS','ArrowDown')
+    const r=stickR+active('KeyD','ArrowRight')-active('KeyA','ArrowLeft')
     const x=Math.round(1000*(f*cos(lookYaw)-r*sin(lookYaw)))
     const y=Math.round(1000*(f*sin(lookYaw)+r*cos(lookYaw)))
     send('m'+x+','+y)
@@ -754,7 +763,7 @@ function drawFPV(){
         const k=key(...add3([v.x,v.y,v.z],d))
         if(shape.has(k)&&!gone.has(k))return
         const selected=skin===i&&targetBlock?.k===v.k
-        const rgb=selected?[87,255,177]:state.ages[i]===null&&World.anchors.includes(v.k)?[255,160,20]:v.skin?[239,57,71]:[255,191,94]
+        const rgb=selected?[87,255,177]:state.ages[i]===null&&World.core.includes(v.k)?[201,122,55]:state.ages[i]===null&&World.anchors.includes(v.k)?[255,160,20]:v.skin?[239,57,71]:[255,191,94]
         const shade=[.91,.73,.77,1,.85,.97][j]
         surface(sides[j].map(k=>add3(p,corners[k].map(t=>t*size*.5))),
           'rgb('+rgb.map(t=>Math.round(t*shade)).join(',')+')',tree?'#962c40':'#71393a')
@@ -830,7 +839,7 @@ function drawFPV(){
   stroke('#62ffce');strokeWeight(2);circle(0,0,16);point(0,0)
   noStroke();fill('#091326df');rect(-124,height*.4-17,248,34,10)
   if(me.body?.ground)orchardMap(axes)
-  fill('#ffffff');text(skin!==undefined?(targetBlock?'Tühik · hammusta':'Sihi õuna · R'):me.falling?'Kukud…':tree?(me.body.ground?'Maapind':me.body.limb<=3?'Tüvi':'Oks'):'↑  '+focus.label,0,height*.4)
+  fill('#ffffff');text(skin!==undefined?(targetBlock?(touchUI?'Hammusta':'Tühik · hammusta'):'Sihi õuna · R'):me.falling?'Kukud…':tree?(me.body.ground?'Maapind':me.body.limb<=3?'Tüvi':'Oks'):'↑  '+focus.label,0,height*.4)
 }
 
 // Intersect screen rays with a horizontal meadow. The grass stays in world
@@ -1064,4 +1073,46 @@ function drawLooseLinks(camera,screen,lens,origin,queue){
       queue.push({z:cam[2],loose:true,x,y,r,color:colors[piece.color]})
     }
   }
+}
+
+// Capture the movement thumb independently from the pointer rotating the camera.
+const stick=el('stick'),knob=el('knob')
+let stickPointer=null,stickF=0,stickR=0
+function resetStick(){
+  stickPointer=null
+  stickF=stickR=0
+  knob.style.transform=''
+}
+function moveStick(e){
+  if(e.pointerId!==stickPointer)return
+  e.stopPropagation()
+  const box=stick.getBoundingClientRect()
+  const dx=e.clientX-box.left-box.width/2,dy=e.clientY-box.top-box.height/2
+  const distance=Math.hypot(dx,dy),radius=box.width*.31
+  const factor=Math.min(1,radius/(distance||1))
+  knob.style.transform='translate('+dx*factor+'px,'+dy*factor+'px)'
+  const previous=held
+  if(distance<radius*.18){
+    stickF=stickR=0
+    held=null
+    if(previous&&me.apple<0)send('stop')
+    return
+  }
+  stickF=-dy*factor/radius
+  stickR=dx*factor/radius
+  held=Math.abs(stickF)>=Math.abs(stickR)?(stickF>0?'KeyW':'KeyS'):(stickR>0?'KeyD':'KeyA')
+  if(me.apple<0||held!==previous)stepFPV(['KeyW','KeyS','KeyA','KeyD'].indexOf(held))
+}
+stick.onpointerdown=e=>{
+  e.stopPropagation()
+  if(!fpv||!me||stickPointer!==null)return
+  stickPointer=e.pointerId
+  stick.setPointerCapture(e.pointerId)
+  moveStick(e)
+}
+stick.onpointermove=moveStick
+stick.onpointerup=stick.onpointercancel=stick.onlostpointercapture=e=>{
+  if(e.pointerId!==stickPointer)return
+  e.stopPropagation()
+  stopWalking()
 }
