@@ -230,3 +230,19 @@ test('hedgehog hunger meter displays the percentage and proportional bar',()=>{
   assert.ok(Math.abs(bars.at(-1)-51)<1e-6)
   players.clear()
 })
+
+test('fall timer formats remaining time, warns at ten seconds and hides after detachment',()=>{
+  const {context}=setupControls()
+  const widgets={fallTimer:{style:{}},fallBar:{style:{}},fallTime:{}}
+  context.document.getElementById=id=>widgets[id]
+  vm.runInContext('showFallTimer({seconds:120,progress:1})',context)
+  assert.equal(widgets.fallTime.textContent,'2:00')
+  const normal=widgets.fallTimer.style.color
+  vm.runInContext('showFallTimer({seconds:10,progress:.25})',context)
+  assert.equal(widgets.fallTime.textContent,'0:10')
+  assert.equal(widgets.fallBar.style.width,'25%')
+  assert.notEqual(widgets.fallTimer.style.color,normal)
+  vm.runInContext('showFallTimer(null)',context)
+  assert.ok(widgets.fallTimer.hidden)
+  players.clear()
+})

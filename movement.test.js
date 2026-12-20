@@ -5,7 +5,7 @@ const {command,tick,leave,players,hedgehogs}=require('./server')
 const initialPatrol=hedgehogs.map(h=>({...h}))
 test.beforeEach(()=>{
   hedgehogs.forEach((h,i)=>Object.assign(h,initialPatrol[i]))
-  for(const a of require('./server').apples)Object.assign(a,{gone:new Set(),chunks:[],reset:0,detached:0})
+  for(const a of require('./server').apples)Object.assign(a,{gone:new Set(),chunks:[],reset:0,detached:0,eaten:0,fallAt:0})
 })
 const {attach,crawl,bark,joints}=require('./world')
 function check(body){
@@ -609,4 +609,38 @@ test('ripening restores a fresh branch apple and preserves the fallen fruit and 
   assert.equal(p.body.peel,ground)
   assert.equal(p.tree,1)
   players.clear()
+})
+
+test('apple countdown accelerates only on fresh bites and drops the fruit even after departure',()=>{
+  const {apples,growApples,land}=require('./server')
+  const p={id:0,node:5,last:0,score:0},q={id:1,node:5,score:0}
+  leave(p);players.set(0,p)
+  const a=apples[0]
+  assert.equal(a.fallAt,0)
+  const start=Date.now()
+  command(p,'n5')
+  assert.equal(a.eaten,1)
+  assert.ok(a.fallAt>=start+120000&&a.fallAt<=Date.now()+120000)
+  a.fallAt=Date.now()+60000
+  command(p,'d1')
+  assert.equal(a.eaten,2)
+  const remaining=a.fallAt-Date.now()
+  assert.ok(remaining>56000&&remaining<57000)
+  const deadline=a.fallAt
+  p.last=0;command(p,'d3')
+  assert.equal(a.fallAt,deadline)
+  command(p,'back')
+  land(q,0);players.set(1,q);q.walk=1
+  growApples(deadline-1)
+  assert.equal(a.detached,0)
+  growApples(Math.ceil(deadline))
+  assert.ok(a.detached)
+  assert.equal(a.fallAt,0)
+  assert.equal(q.walk,0)
+  assert.equal(q.body.peel,0)
+  assert.equal(apples[1].detached,0)
+  players.clear()
+  growApples(a.detached+45000)
+  assert.equal(apples[0].fallAt,0)
+  assert.equal(apples[0].eaten,0)
 })

@@ -17,6 +17,15 @@ nickname.onkeydown=e=>{
 nickname.onfocus=()=>stopWalking()
 const tailLength=p=>p.length??(3+p.score/10)
 const playerName=p=>p.name||'Uss '+(p.id+1)
+function showFallTimer(timer){
+  const panel=el('fallTimer')
+  panel.hidden=!timer
+  if(!timer)return
+  const {seconds,progress}=timer
+  panel.style.color=seconds<=10?'#ff796b':'#ffd373'
+  el('fallTime').textContent=Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')
+  el('fallBar').style.width=Math.min(100,progress*100)+'%'
+}
 function connect(){
   ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host)
   ws.onmessage=e=>{
@@ -106,6 +115,7 @@ function connect(){
     if(skin)el('back').hidden=false
     el('hint').textContent=skin?(fpv?'WASD · roni koorel  /  Sihi kuubikut ja vajuta tühikut  /  R · vaata alla':'B · naase õunakoorele'):fpv?(me.falling?'Kukud…':(freeMouse?'Liiguta hiirt':'Lohista vaatamiseks')+' · WASD liigub · M vahetab hiirerežiimi'):inside?(me.falling?'Kukud…':'Lohista õuna pööramiseks · Q/E liigub sügavuti · V vahetab vaadet'):(me.path.length?'Ronid mööda oksi…':'Lohista puu pööramiseks · Klõpsa oksal või õunal · R taastab eestvaate')
     const i=riding(me)
+    showFallTimer(state.timers?.[i])
     if(i>=0&&state.ages[i]!==null){
       if(flying(i)){stopWalking();el('hint').textContent='Õun kukub koos ussiga…'}
       el('back').textContent=fpv?'E · Maapinnale':'Maapinnale'

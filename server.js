@@ -13,7 +13,8 @@ const {launchPoint,flightStep,grove,anchors,core,groundY,landingTime,fruitCenter
 const players=new Map()
 const slots=grove.length*ends.length
 const growTime=45000
-const freshApple=()=>({gone:new Set(),chunks:[],reset:0,detached:0})
+const fallDelay=120000
+const freshApple=()=>({gone:new Set(),chunks:[],reset:0,detached:0,eaten:0,fallAt:0})
 // The second bank holds the fallen crop once its replacement ripens.
 const apples=Array.from({length:slots*2},()=>freshApple())
 const treeOf=i=>Math.floor((i%slots)/ends.length)
@@ -58,6 +59,21 @@ function releaseChunks(a){
     a.chunks.push({blocks,bottom,start:Date.now()})
   }
 }
+function detachApple(i,now){
+  const a=apples[i]
+  a.detached=now
+  a.fallAt=0
+  for(const rider of players.values())if(rider.body?.peel===i)rider.walk=0
+}
+function fallRate(eaten){
+  return 1+8*Math.max(0,eaten-1)/(cells.length-1)
+}
+function accelerateFall(a,now){
+  // Preserve elapsed progress. Only future time runs at the new rate.
+  const remaining=a.fallAt?Math.max(0,a.fallAt-now)*fallRate(a.eaten):fallDelay
+  a.eaten++
+  a.fallAt=now+remaining/fallRate(a.eaten)
+}
 function bite(p,pos){
   const a=apples[p.apple]
   if(a.gone.has(key(...pos)))return
@@ -67,15 +83,17 @@ function bite(p,pos){
   p.score+=10
   p.length++
   traceTail(p)
-  if(!a.detached&&[anchors,core].some(group=>group.every(k=>a.gone.has(k)))){
-    a.detached=Date.now()
-    for(const rider of players.values())if(rider.body?.peel===p.apple)rider.walk=0
+  if(!a.detached){
+    const now=Date.now()
+    accelerateFall(a,now)
+    if(a.fallAt<=now||[anchors,core].some(group=>group.every(k=>a.gone.has(k))))detachApple(p.apple,now)
+    else releaseChunks(a)
   }
-  if(!a.detached)releaseChunks(a)
   if(a.gone.size===cells.length)finishApple(p.apple)
 }
 function finishApple(finished){
   const a=apples[finished]
+  a.fallAt=0
   a.reset=(a.detached||Date.now())+growTime
   for(const other of players.values())if(other.apple===finished||other.body?.peel===finished){
     if(a.detached)toGround(other,finished)
@@ -741,6 +759,7 @@ function clearScraps(i){
 function growApples(now){
   for(let i=0;i<slots;i++){
     const a=apples[i],ground=i+slots
+    if(a.fallAt&&now>=a.fallAt&&!a.detached&&!a.reset)detachApple(i,now)
     // A newer crop replaces the old windfall at this landing spot only
     // after any players on the previous fruit have left it.
     const occupied=apples[ground].detached&&[...players.values()].some(p=>(p.body?.peel??p.apple)===ground)
@@ -828,7 +847,12 @@ function tick(){
     const ripe=a.detached?a.detached+growTime:a.reset
     return ripe?Math.min(.999,Math.max(0,1-(ripe-now)/growTime)):null
   })
-  const msg=JSON.stringify({growth,hedgehogs,chunks,scraps:[...scraps.values()],players:snapshots,ages:apples.map(a=>a.detached?(Date.now()-a.detached)/1000:null),gone:apples.map(a=>[...a.gone])})
+  const timers=apples.slice(0,slots).map(a=>{
+    if(!a.fallAt||a.detached||a.reset)return null
+    const left=Math.max(0,a.fallAt-now)
+    return {seconds:Math.ceil(left/1000),progress:left*fallRate(a.eaten)/fallDelay}
+  })
+  const msg=JSON.stringify({timers,growth,hedgehogs,chunks,scraps:[...scraps.values()],players:snapshots,ages:apples.map(a=>a.detached?(Date.now()-a.detached)/1000:null),gone:apples.map(a=>[...a.gone])})
   for(const ws of wss.clients)if(ws.readyState===1&&ws.bufferedAmount<65536)ws.send(msg)
 }
 if(require.main===module){

@@ -20,6 +20,9 @@ button{margin:2px 3px;padding:8px 12px}#view,#reset{background:#263957;color:whi
 #nickname{width:135px;color:#edfff8;background:#111e35;border:1px solid #38526a;border-radius:8px;padding:8px 10px;font:600 14px Arial;outline-color:#56ffbd}label{color:#abc0d5;font:12px monospace}#rank{max-width:78%}
 @media(max-width:620px){label span{display:none}#nickname{width:94px}header{gap:4px}#status{max-width:85px}#rank{max-width:100%}}
 #arena{position:relative}#duel{position:absolute;top:7%;left:50%;transform:translateX(-50%);width:max-content;max-width:95%;padding:12px 20px;background:#071528ef;border:1px solid #55ffb9;border-radius:12px;color:#edfff8;text-align:center;pointer-events:none;z-index:2}
+#fallTimer{position:absolute;top:12px;left:12px;z-index:2;pointer-events:none;background:#071528ed;padding:9px 12px;border-radius:10px;font:600 13px monospace}
+#fallTimer div{height:4px;background:#425069;border-radius:3px;margin-top:6px;overflow:hidden}
+#fallBar{display:block;height:100%;background:currentColor;transition:width .1s linear}
 #stick{display:none;position:absolute;bottom:15px;left:14px;z-index:3;width:clamp(94px,24vmin,136px);aspect-ratio:1;border:2px solid #adf9deaa;border-radius:50%;background:#08152899;touch-action:none;user-select:none;-webkit-user-select:none;align-items:center;justify-content:center}
 #knob{width:39%;aspect-ratio:1;border:2px solid #bbffe8;border-radius:50%;background:#55ffb9b0;pointer-events:none}
 @media(any-pointer:coarse),(max-width:760px){
@@ -31,7 +34,7 @@ button{min-height:38px}#hint{margin:6px 0;font-size:12px}section{height:auto;min
 <main>
 <header><h1>ÕUNAUSS <em>3D</em></h1><label><span>MÄNGIJA </span><input id="nickname" aria-label="Mängija nimi" placeholder="Sinu nimi" maxlength="16" autocomplete="off"></label><span id="status">Ühendan…</span></header>
 <div class="row"><div><small>PUNKTID </small><strong id="score">000</strong></div><div id="rank"></div></div>
-<div id="arena"><div id="stick" hidden aria-label="Liikumiskang"><div id="knob"></div></div><div id="duel" role="status" hidden></div></div>
+<div id="arena"><div id="fallTimer" hidden>Õun kukub · <span id="fallTime"></span><div><i id="fallBar"></i></div></div><div id="stick" hidden aria-label="Liikumiskang"><div id="knob"></div></div><div id="duel" role="status" hidden></div></div>
 <section><button id="fpv">B · FPV</button><button hidden id="mouseMode">Hiir · lohista</button><button id="release" hidden>Lase lahti</button><button id="eat" hidden>Tühik · hammusta</button><button id="skin" hidden>Koorele</button><button id="back" hidden>↩ Puule</button><button id="near" hidden>Q −</button><button id="far" hidden>E +</button><button id="view" hidden>Vaade · 3D</button><button id="reset">↺</button><div id="hint">Vali õun ja uss ronib selleni mööda oksi.</div></section>
 <footer><span>WASD / nooled · liigu</span><span id="mode">ÕUNAPUU</span><span>◆ +10 PUNKTI</span></footer>
 </main>
