@@ -89,3 +89,25 @@ test('held W keeps moving without animation frames and release stops immediately
   assert.deepEqual(p.body.x,position)
   players.clear()
 })
+
+test('loose 3D links share closed seams and a single link stays visible',()=>{
+  const {context}=setupControls()
+  Object.assign(context,{abs:Math.abs,TWO_PI:Math.PI*2})
+  for(const links of [[[0,0,0]],[[0,0,0],[5,0,0],[8,0,4]]]){
+    context.piece={space:'orchard',color:0,links}
+    const faces=vm.runInContext(`(()=>{
+      const faces=[]
+      drawPiece(piece,[0,0,0],poly=>faces.push(poly),()=>true)
+      return faces
+    })()`,context)
+    assert.equal(faces.length,40*links.length+2)
+    const edges=new Map()
+    for(const face of faces)face.forEach((v,i)=>{
+      assert.ok(v.every(Number.isFinite))
+      const edge=[v.join(','),face[(i+1)%face.length].join(',')].sort().join('|')
+      edges.set(edge,(edges.get(edge)||0)+1)
+    })
+    for(const count of edges.values())assert.equal(count,2)
+  }
+  players.clear()
+})

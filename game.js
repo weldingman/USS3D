@@ -391,6 +391,10 @@ function orchard(){
       targets.push({x,y,z,r:15,id:i})
     }
   }
+  for(const piece of state.scraps||[]){
+    if(piece.space.startsWith('inside'))continue
+    drawPiece(piece,grove[me.tree],(poly,color)=>face(poly.map(project),color),p=>Math.hypot(...p)<530)
+  }
   targets.sort((a,b)=>Number(!!b.fruit)-Number(!!a.fruit)||b.z-a.z)
   ctx.save()
   ctx.lineJoin='round'
@@ -403,13 +407,6 @@ function orchard(){
     ctx.stroke()
   }
   ctx.restore()
-  for(const piece of state.scraps||[]){
-    if(piece.space.startsWith('inside'))continue
-    for(const v of piece.links){
-      const pos=delta3(loosePosition(piece,v),grove[me.tree])
-      if(Math.hypot(...pos)<530)segment(...project(pos).slice(0,2),5,colors[piece.color])
-    }
-  }
   for(const p of state.players.filter(p=>p.tree===me.tree&&!p.body?.ground&&(p.apple<0||flying(p.apple))).sort((a,b)=>(a.id===id)-(b.id===id))){
     const a=screen[p.node],b=screen[p.path[0]]||a
     const pos=p.body?.x
@@ -784,7 +781,9 @@ function drawFPV(){
   }
   const tags=[]
   const origin=originForTail(skin)
-  drawLooseLinks(camera,screen,lens,origin,queue)
+  for(const piece of state.scraps||[]){
+    if(piece.space===tailSpace(me))drawPiece(piece,origin,surface,(p,r)=>visible(p,r)&&camera(p)[2]<950)
+  }
   for(const player of state.players){
     if(player.apple!==me.apple)continue
     const own=player.id===id
@@ -828,13 +827,6 @@ function drawFPV(){
   ctx.save()
   if(me.body?.ground)drawMeadow(ctx,eye,axes,lens)
   for(const item of queue.sort((a,b)=>b.z-a.z)){
-    if(item.loose){
-      const {x,y,r,color}=item
-      const gloss=ctx.createRadialGradient(x-r*.35,y-r*.4,0,x,y,r)
-      gloss.addColorStop(0,'#ffffff');gloss.addColorStop(.24,color);gloss.addColorStop(1,'#172a38')
-      ctx.fillStyle=gloss;ctx.beginPath();ctx.arc(x,y,r,0,TWO_PI);ctx.fill()
-      continue
-    }
     ctx.beginPath()
     for(const p of item.poly)ctx.lineTo(...p)
     ctx.closePath()
@@ -976,8 +968,7 @@ function drawWorm3D(player,head,origin,surface,camera,visible,axes,eye,tags,loca
   if(!path)return
   const inside=me.apple>=0
   const radius=inside?.16:player.body?.peel!==undefined?1.8:4.2
-  const rgb=colors[player.id].slice(1).match(/../g).map(s=>parseInt(s,16))
-  const shade=k=>'rgb('+rgb.map(v=>Math.round(v*k)).join(',')+')'
+  const shade=wormShade(player.id)
   const points=[head]
   for(const pos of localTail||path.slice(1).map(point=>delta3(point,origin))){
     if(Math.hypot(...delta3(pos,points.at(-1)))>radius*.12)points.push(pos)
@@ -1037,12 +1028,19 @@ function drawWorm3D(player,head,origin,surface,camera,visible,axes,eye,tags,loca
       last=ring
     }
   }
+  drawTailMesh(points,radius,shade,surface,(p,r)=>camera(p)[2]>radius*.9&&visible(p,r))
+}
+function wormShade(id){
+  const rgb=colors[id].slice(1).match(/../g).map(s=>parseInt(s,16))
+  return k=>'rgb('+rgb.map(v=>Math.round(v*k)).join(',')+')'
+}
+function drawTailMesh(points,radius,shade,surface,inView,detached=false){
   if(points.length<2)return
   let previous=null,side=null
   for(let i=0;i<points.length;i++){
     const p=points[i],next=points[i+1]||p,prev=points[i-1]||p
-    let axis=norm3(delta3(next,prev))
-    if(Math.hypot(...axis)<.5)axis=norm3(delta3(p,prev))
+    const tangent=delta3(next,prev)
+    const axis=norm3(Math.hypot(...tangent)<1e-6?delta3(p,prev):tangent)
     if(!side||abs(dot3(side,axis))>.97)side=abs(axis[1])<.9?[0,1,0]:[1,0,0]
     const up=norm3(cross3(axis,side))
     side=cross3(up,axis)
@@ -1052,7 +1050,8 @@ function drawWorm3D(player,head,origin,surface,camera,visible,axes,eye,tags,loca
       return center.map((v,k)=>v+size*(side[k]*cos(a)+up[k]*sin(a)))
     })
     const ring=ringAt(p,i===points.length-1?r*.1:r*.76)
-    if(previous&&camera(p)[2]>radius*.9&&visible(p,radius*6)){
+    if(!previous&&detached&&inView(p,radius*6))surface(ring,shade(.72))
+    if(previous&&inView(p,radius*6)){
       const rings=[previous,ringAt(mix3(prev,p,.25),r),ringAt(mix3(prev,p,.6),r*1.03),
         ringAt(mix3(prev,p,.85),r*.92),ring]
       for(let k=1;k<rings.length;k++){
@@ -1076,18 +1075,26 @@ function loosePosition(piece,v){
   if(piece.space.startsWith('skin'))return add3(v,appleOffset(Number(piece.space.slice(4))))
   return v
 }
-function drawLooseLinks(camera,screen,lens,origin,queue){
-  for(const piece of state.scraps||[]){
-    if(piece.space!==tailSpace(me))continue
-    const radius=me.apple>=0?.18:me.body?.peel!==undefined?1.7:3.2
-    for(const raw of piece.links){
-      const cam=camera(delta3(loosePosition(piece,raw),origin))
-      if(cam[2]<radius||cam[2]>950)continue
-      const [x,y]=screen(cam),r=radius*lens/cam[2]
-      if(abs(x)>width/2+r||abs(y)>height/2+r)continue
-      queue.push({z:cam[2],loose:true,x,y,r,color:colors[piece.color]})
-    }
+function drawPiece(piece,origin,surface,inView){
+  const inside=piece.space.startsWith('inside'),skin=piece.space.startsWith('skin')
+  const radius=inside?.16:skin?1.8:4.2
+  const centers=[]
+  for(const raw of piece.links){
+    const p=delta3(loosePosition(piece,raw),origin)
+    if(!centers.length||Math.hypot(...delta3(p,centers.at(-1)))>radius*.12)centers.push(p)
   }
+  if(!centers.length)return
+  // Each edible center owns one segment, including a single leftover link.
+  const points=[]
+  if(centers.length===1){
+    const p=centers[0]
+    points.push(delta3(p,[radius,0,0]),add3(p,[radius,0,0]))
+  }else{
+    points.push(mix3(centers[0],centers[1],-.5))
+    for(let i=1;i<centers.length;i++)points.push(mix3(centers[i-1],centers[i],.5))
+    points.push(mix3(centers.at(-2),centers.at(-1),1.5))
+  }
+  drawTailMesh(points,radius,wormShade(piece.color),surface,inView,true)
 }
 
 // Capture the movement thumb independently from the pointer rotating the camera.

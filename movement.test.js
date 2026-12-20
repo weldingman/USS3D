@@ -275,3 +275,17 @@ test('eating the central column detaches an apple with intact stem support',()=>
   assert.ok(p.body.ground)
   players.clear()
 })
+
+test('biting the middle of a loose tail leaves two separate connected pieces',()=>{
+  const {scraps}=require('./server')
+  const p=groundPlayer(0,200,200,[1,0,0])
+  const links=[190,195,200,205,210].map(z=>[212,290,z])
+  scraps.set(-1,{id:-1,color:1,space:'orchard',links})
+  tick()
+  command(p,'m1000,0')
+  tick()
+  assert.deepEqual([...scraps.values()].map(s=>s.links).sort((a,b)=>a[0][2]-b[0][2]),
+    [links.slice(0,2),links.slice(3)])
+  assert.equal(p.length,4)
+  players.clear();scraps.clear()
+})
