@@ -586,15 +586,26 @@ function cameraLocation(now){
   const fraction=Math.min(limit,(now-motion.start)/motion.duration)
   return mix3(motion.from,motion.to,fraction)
 }
+// Interpolate offsets from the head so camera prediction moves the whole worm.
+function tailOffsetsAt(pose,now){
+  const t=Math.max(0,Math.min(1,(now-pose.start)/pose.duration))
+  return pose.offsets.map((v,i)=>mix3(pose.oldOffsets?.[i]||v,v,t))
+}
 function updateMotion(previous){
   const to=location3(),now=performance.now()
+  const onTree=me.apple<0&&!me.body?.ground&&me.body?.peel===undefined
+  const anchor=onTree?add3(to,grove[me.tree]):to
+  const offsets=(me.links||me.trail||[]).map(v=>delta3(v,anchor))
   if(!motion||previous!==me.apple||!!motion.body!==!!me.body){
-    motion={from:to,to,start:now,duration:1,body:!!me.body,normal:me.body?.n,heading:me.body?.forward}
+    motion={from:to,to,offsets,start:now,duration:1,body:!!me.body,normal:me.body?.n,heading:me.body?.forward}
     return
   }
-  if(motion.to.every((x,i)=>x===to[i]))return
+  if(motion.to.every((x,i)=>x===to[i])){
+    motion.offsets=offsets
+    return
+  }
   const from=cameraLocation(now)
-  motion={...motion,from,to,start:now,duration:me.apple<0||me.falling?92:164,
+  motion={...motion,from,to,oldOffsets:tailOffsetsAt(motion,now),offsets,start:now,duration:me.apple<0||me.falling?92:164,
     oldNormal:motion.normal,oldHeading:motion.heading}
 }
 const pressed=new Set()
@@ -708,9 +719,10 @@ function drawFPV(){
   }
   let axes=tree?surfaceAxes():basis()
   const focus=tree?null:selectExit(axes[2])
-  const base=cameraLocation(performance.now())
+  const frameTime=performance.now()
+  const base=cameraLocation(frameTime)
   const skin=me.body?.peel
-  let eye=tree?add3(skin===undefined?sway(base):base,(motion?.normal||me.body.n).map(v=>v*(me.body.ground?28:skin!==undefined?16:14))):base
+  let eye=tree?add3(skin===undefined&&!me.body.ground?sway(base):base,(motion?.normal||me.body.n).map(v=>v*(me.body.ground?28:skin!==undefined?16:14))):base
   if(!tree){
     // Leave room for the crown of the head below the first-person camera.
     eye=base.map((v,i)=>v-.35*axes[1][i]-.13*axes[2][i])
@@ -776,8 +788,12 @@ function drawFPV(){
   for(const player of state.players){
     if(player.apple!==me.apple)continue
     const own=player.id===id
-    const head=own?(tree&&skin===undefined?sway(base):base):delta3(playerPosition(player),origin)
-    drawWorm3D(player,head,origin,surface,camera,visible,axes,eye,tags)
+    const head=own?(tree&&skin===undefined&&!me.body.ground?sway(base):base):delta3(playerPosition(player),origin)
+    const localTail=own&&motion?tailOffsetsAt(motion,frameTime).map(offset=>{
+      const point=add3(base,offset)
+      return tree&&!me.body.ground&&skin===undefined?sway(point):point
+    }):null
+    drawWorm3D(player,head,origin,surface,camera,visible,axes,eye,tags,localTail)
   }
   if(tree){
     const origin=me.body.ground?[0,0,0]:grove[me.tree]
@@ -955,7 +971,7 @@ function originForTail(skin){
 }
 
 // Submit the body to the same perspective and depth pass as the scenery.
-function drawWorm3D(player,head,origin,surface,camera,visible,axes,eye,tags){
+function drawWorm3D(player,head,origin,surface,camera,visible,axes,eye,tags,localTail){
   const path=tails.get(player.id)?.path
   if(!path)return
   const inside=me.apple>=0
@@ -963,8 +979,7 @@ function drawWorm3D(player,head,origin,surface,camera,visible,axes,eye,tags){
   const rgb=colors[player.id].slice(1).match(/../g).map(s=>parseInt(s,16))
   const shade=k=>'rgb('+rgb.map(v=>Math.round(v*k)).join(',')+')'
   const points=[head]
-  for(const point of path.slice(1)){
-    const pos=delta3(point,origin)
+  for(const pos of localTail||path.slice(1).map(point=>delta3(point,origin))){
     if(Math.hypot(...delta3(pos,points.at(-1)))>radius*.12)points.push(pos)
   }
   const own=player.id===id

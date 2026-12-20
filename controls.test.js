@@ -4,7 +4,7 @@ const vm=require('node:vm')
 const fs=require('node:fs')
 const {command,players,leave,tick}=require('./server')
 
-test('held W keeps moving without animation frames and release stops immediately',()=>{
+function setupControls(){
   const p={node:0,score:0}
   leave(p);players.set(0,p)
   command(p,'surface');command(p,'down')
@@ -22,6 +22,32 @@ test('held W keeps moving without animation frames and release stops immediately
   })
   vm.runInContext(fs.readFileSync(__dirname+'/game.js','utf8'),context)
   vm.runInContext('fpv=true;me=player',context)
+  return {context,p,listeners,pulse,period}
+}
+test('FPV ground links stay behind the head between snapshots and during prediction',()=>{
+  const {context}=setupControls()
+  const frames=vm.runInContext(`
+    me={apple:-1,body:{ground:true,x:[0,0,0]},links:[[-5,0,0],[-10,0,0]],walk:1}
+    held='KeyW'
+    updateMotion(-1)
+    me.body.x=[18,0,0]
+    me.links=[[13,0,0],[8,0,0]]
+    updateMotion(-1)
+    ;[0,23,46,92,130].map(ms=>{
+      const now=motion.start+ms
+      const head=cameraLocation(now)
+      return [head[0],...tailOffsetsAt(motion,now).map(v=>add3(head,v)[0])]
+    })
+  `,context)
+  for(const [head,first,last] of frames){
+    assert.equal(head-first,5)
+    assert.equal(first-last,5)
+  }
+  assert.ok(frames.at(-1)[0]>18)
+  players.clear()
+})
+test('held W keeps moving without animation frames and release stops immediately',()=>{
+  const {context,p,listeners,pulse,period}=setupControls()
   vm.runInContext(`
     origin=[0,0]
     stick.getBoundingClientRect=()=>({left:0,top:0,width:100,height:100})
