@@ -30,12 +30,14 @@ button{margin:2px 3px;padding:8px 12px}#view,#reset{background:#263957;color:whi
 button{min-height:38px}#hint{margin:6px 0;font-size:12px}section{height:auto;min-height:70px}footer{min-height:26px;justify-content:center;height:auto}footer span:not(#mode){display:none}#mode{white-space:normal;font-size:11px}
 }
 @media(max-height:500px){header{height:40px}h1{font-size:21px}.row{padding:1px 0}strong{font-size:17px}section{min-height:44px}#hint{display:none}footer{height:26px}#stick{width:92px;bottom:6px}}
-#paper{position:absolute;z-index:5;left:50%;top:50%;transform:translate(-50%,-50%);background:#fff0bd;color:#182e31;padding:2%;overflow:hidden}
-#paper:not([hidden]){display:flex;flex-direction:column;gap:5px}
-#posts{flex:1;overflow:auto;touch-action:pan-y;overflow-wrap:anywhere;line-height:1.3}
-#posts article{padding:5px 0;border-bottom:1px solid #975a263d}
-#posts b,#feedback{display:block;color:#833f20;font-size:.85em}
-#note{width:100%;border:0;border-bottom:2px solid #99532e;background:#fff9dd;color:#182e31;padding:6px;font:inherit;outline-color:#975626}
+#paper{position:absolute;z-index:5;left:50%;top:50%;transform:translate(-50%,-50%);background:#fff0bd;color:#182e31;cursor:text}
+#posts{position:absolute;inset:0;overflow:hidden}
+#posts article,#note{position:absolute;max-width:48%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:bold 1em Arial;line-height:1.15;background:#fff0bd}
+#posts article{padding:0 1px}
+#posts article:hover{z-index:1;white-space:normal;overflow-wrap:anywhere;max-height:48%;overflow:auto;background:#fff9dd;box-shadow:0 1px 5px #75421f55}
+#posts b{display:block;color:#833f20;font-size:.73em}
+#note{width:42%;border:0;border-bottom:1px solid #99532e;background:#fff9dd;color:#182e31;padding:0;outline-color:#975626;z-index:2}
+#feedback{position:absolute;top:104%;left:50%;transform:translateX(-50%);width:max-content;max-width:100%;font:bold 12px Arial;background:#102234;color:white;padding:4px 8px;border-radius:6px;pointer-events:none}
 </style>
 <main>
 <header><h1>ÕUNAUSS <em>3D</em></h1><label><span>MÄNGIJA </span><input id="nickname" aria-label="Mängija nimi" placeholder="Sinu nimi" maxlength="16" autocomplete="off"></label><span id="status">Ühendan…</span></header>

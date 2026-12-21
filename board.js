@@ -8,7 +8,7 @@ module.exports=function board(file,lookup,onChange=()=>{}){
   // Older messages belong to the side facing the orchard.
   for(const post of posts)post.side??=-1
   function publish(){
-    onChange([-1,1].flatMap(side=>posts.filter(p=>p.side===side).slice(0,2)))
+    onChange(posts)
   }
   publish()
   const recent=new Map()
@@ -36,12 +36,14 @@ module.exports=function board(file,lookup,onChange=()=>{}){
     if(!nearBoard(player))return res.writeHead(403).end()
     const side=Math.sign(player.body.x[2]-noticeBoard[2])
     if(!side||data.side!==side)return res.writeHead(403).end()
+    const {u,v}=data
+    if(![u,v].every(n=>Number.isFinite(n)&&n>=0&&n<=1))return res.writeHead(400).end()
     const name=player.name,message=clean(data?.message)
     if(!message||message.length>240||name.length>16)return res.writeHead(400).end()
     const time=Date.now()
     for(const [key,last] of recent)if(time-last>=5000)recent.delete(key)
     if(recent.has(ip))return res.writeHead(429).end()
-    const next=[{name,message,time,side},...posts.slice(0,49)]
+    const next=[{name,message,time,side,u,v},...posts.slice(0,49)]
     try{
       fs.writeFileSync(file+'.tmp',JSON.stringify(next))
       fs.renameSync(file+'.tmp',file)

@@ -837,7 +837,7 @@ function sheltered([x,,z]){
   return Math.hypot(x-noticeBoard[0],z-noticeBoard[2])<=hedge.radius
 }
 
-// Keep even the snout outside the leaves, including at the worm entrance.
+// Keep even the snout outside the leaves, around the entire ring.
 function skirtHedge(h,x,z,speed){
   const [bx,,bz]=noticeBoard
   const dx=h.x-bx,dz=h.z-bz

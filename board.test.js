@@ -11,8 +11,8 @@ test('board validates, throttles and retains the latest 50 posts after restart',
   const lookup=token=>token==='valid'?player:null
   let preview
   let handle=board(file,lookup,posts=>{preview=posts})
-  async function request(message,ip='guest',token='valid',side=-1){
-    const req=require('node:stream').Readable.from([JSON.stringify({message,token,side})])
+  async function request(message,ip='guest',token='valid',side=-1,u=.25,v=.75){
+    const req=require('node:stream').Readable.from([JSON.stringify({message,token,side,u,v})])
     Object.assign(req,{method:message===undefined?'GET':'POST',headers:{'content-type':'application/json'},socket:{remoteAddress:ip}})
     const res={setHeader(){},writeHead(status){this.status=status;return this},end(body){this.body=body}}
     await handle(req,res)
@@ -26,18 +26,20 @@ test('board validates, throttles and retains the latest 50 posts after restart',
   player.falling=true
   assert.equal(await request('õhus'),403)
   player.falling=false
+  assert.equal(await request('vigane','guest','valid',-1,1.1),400)
   assert.equal(await request('  '),400)
   assert.equal(await request('x'.repeat(241)),400)
   assert.equal((await request(' Tere! '))[0].message,'Tere!')
   assert.equal(await request('Veel'),429)
   for(let i=0;i<50;i++)await request(String(i),String(i))
-  assert.deepEqual(preview.map(p=>p.message),['49','48'])
+  assert.deepEqual(preview.slice(0,2).map(p=>p.message),['49','48'])
   handle=board(file,lookup,posts=>{preview=posts})
-  assert.deepEqual(preview.map(p=>p.message),['49','48'])
+  assert.deepEqual(preview.slice(0,2).map(p=>p.message),['49','48'])
+  assert.deepEqual([preview[0].u,preview[0].v],[.25,.75])
   player.body.x[2]+=80
   assert.equal(await request('vale külg'),403)
   await request('tagumine','other','valid',1)
-  assert.deepEqual(preview.map(p=>p.side),[-1,-1,1])
+  assert.deepEqual(preview.slice(0,3).map(p=>p.side),[1,-1,-1])
   const posts=await request()
   assert.equal(posts[0].name,player.name)
   assert.equal(posts.length,50)

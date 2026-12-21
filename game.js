@@ -16,17 +16,32 @@ function closePaper(){
 function canWrite(side){
   return fpv&&World.nearBoard(me)&&Math.sign(me.body.x[2]-World.noticeBoard[2])===side
 }
+let spot={u:.5,v:.5}
+// The visible face uses the same left-to-right coordinates on both sides.
+function boardPoint(face,sx,sy){
+  const {eye,axes,lens,plane}=face
+  const ray=axes[2].map((n,i)=>n+(sx*axes[0][i]+sy*axes[1][i])/lens)
+  const t=(plane.z-eye[2])/ray[2]
+  return {u:.5+plane.side*(eye[0]+t*ray[0]-plane.x)/94,
+    v:(eye[1]+t*ray[1]-plane.y+86)/54}
+}
+function positionText(node,{u,v}){
+  node.style.left=u*100+'%'
+  node.style.top=v*100+'%'
+  node.style.transform='translate('+(u>.5?'-100%':'0')+','+(v>.5?'-100%':'0')+')'
+  node.style.textAlign=u>.5?'right':'left'
+}
 function showPosts(posts){
   const list=el('posts')
   list.replaceChildren()
-  for(const post of posts){
-    if(post.side!==editing)continue
+  posts.filter(p=>p.side===editing).map((post,i)=>({post,i})).reverse().forEach(({post,i})=>{
     const row=document.createElement('article'),author=document.createElement('b')
-    author.textContent=post.name+' · '+new Date(post.time).toLocaleString('et-EE',{dateStyle:'short',timeStyle:'short'})
-    row.append(author,post.message)
+    author.textContent=post.name
+    row.title=post.name+' · '+new Date(post.time).toLocaleString('et-EE')+' · '+post.message
+    positionText(row,post.u==null?{u:.04,v:i%2?.9:.08}:post)
+    row.append(post.message,author)
     list.append(row)
-  }
-  list.scrollTop=0
+  })
 }
 async function loadPaper(post=false){
   const version=++editVersion
@@ -36,7 +51,7 @@ async function loadPaper(post=false){
   try{
     const response=await fetch('/messages',post?{
       method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({token:boardToken,side,message:note.value})
+      body:JSON.stringify({token:boardToken,side,...spot,message:note.value})
     }:{})
     if(version!==editVersion)return
     if(response.status===429){feedback.textContent='Oota postituste vahel 5 sekundit.';return}
@@ -46,6 +61,8 @@ async function loadPaper(post=false){
     showPosts(entries)
     if(post){
       note.value=''
+      note.hidden=true
+      paper.focus()
       feedback.textContent='Avaldatud · Esc sulgeb'
     }
   }catch{
@@ -66,7 +83,13 @@ function clickBoard(e){
   if(!boardFace||!canWrite(boardFace.side))return
   const rect=arena.getBoundingClientRect()
   const locked=document.pointerLockElement===arena
-  if(!hitBoard(boardFace.poly,locked?0:e.clientX-rect.left-width/2,locked?0:e.clientY-rect.top-height/2))return
+  const sx=locked?0:e.clientX-rect.left-width/2,sy=locked?0:e.clientY-rect.top-height/2
+  if(!hitBoard(boardFace.poly,sx,sy))return
+  const point=boardPoint(boardFace,sx,sy)
+  if(!Number.isFinite(point.u+point.v))return
+  spot={u:constrain(point.u,0,1),v:constrain(point.v,0,1)}
+  positionText(note,spot)
+  note.hidden=false
   stopWalking()
   if(freeMouse){freeMouse=false;mouseMode()}
   editing=boardFace.side
@@ -76,7 +99,18 @@ function clickBoard(e){
   loadPaper()
   note.focus({preventScroll:true})
 }
-paper.onpointerdown=paper.onpointerup=paper.onkeyup=e=>e.stopPropagation()
+paper.tabIndex=-1
+paper.onpointerup=paper.onkeyup=e=>e.stopPropagation()
+paper.onpointerdown=e=>{
+  e.stopPropagation()
+  if(e.target===note||note.readOnly||e.button!==0)return
+  e.preventDefault()
+  const rect=paper.getBoundingClientRect()
+  spot={u:constrain((e.clientX-rect.left)/rect.width,0,1),v:constrain((e.clientY-rect.top)/rect.height,0,1)}
+  positionText(note,spot)
+  note.hidden=false
+  note.focus({preventScroll:true})
+}
 paper.onkeydown=e=>{
   e.stopPropagation()
   if(e.isComposing)return
@@ -113,6 +147,7 @@ function connect(){
     const data=JSON.parse(e.data)
     if(data.boardPosts){
       boardPosts=data.boardPosts
+      if(editing)showPosts(boardPosts)
       if(!('id' in data))return
     }
     if('id' in data){
@@ -1028,7 +1063,6 @@ function drawFPV(){
     lens=80*scale
     paper.style.width=94*scale+'px'
     paper.style.height=54*scale+'px'
-    paper.style.padding=2*scale+'px'
     paper.style.fontSize=Math.max(13,Math.min(22,scale*4))+'px'
   }
   const camera=p=>{
@@ -1181,9 +1215,9 @@ function drawFPV(){
     ctx.stroke()
     if(item.lettering){
       ctx.save()
-      boardFace={poly:item.poly,side:item.lettering.side}
+      boardFace={poly:item.poly,side:item.lettering.side,eye,axes,lens,plane:item.lettering}
       ctx.clip()
-      drawBoardText(ctx,item.lettering,camera,screen,near)
+      if(!editing)drawBoardText(ctx,item.lettering,camera,screen,near)
       ctx.restore()
     }
   }
@@ -1296,13 +1330,22 @@ function drawBoardText(ctx,{x,y,z,side},camera,screen,near){
   ctx.font='bold 32px Arial'
   ctx.textBaseline='top'
   const direction=screen(at(1,0))[0]>screen(at(0,0))[0]?1:-1
-  function line(text,top,size,color){
-    let u=-42
+  function line(text,top,size,color,start=-42,right=false){
+    let u=start
     ctx.fillStyle=color
     const chars=Array.from(text)
+    if(right){
+      let length=0
+      for(let i=0;i<chars.length;i++){
+        const w=ctx.measureText(chars[i]).width*size/32
+        if(length+w>41){chars.splice(i,chars.length,'…');length+=size;break}
+        length+=w
+      }
+      u-=length
+    }
     for(let i=0;i<chars.length;i++){
       const end=u+ctx.measureText(chars[i]).width*size/32
-      const truncate=end>37&&i<chars.length-1
+      const truncate=!right&&end>Math.min(42,start+41)&&i<chars.length-1
       const p=at(direction*u,top)
       if(p[2]>near+1){
         const [a,b]=screen(p),[c,d]=screen(at(direction*(u+1),top)),[e,f]=screen(at(direction*u,top+1))
@@ -1321,7 +1364,17 @@ function drawBoardText(ctx,{x,y,z,side},camera,screen,near){
     line('TEATED',-73,10,'#794025')
     line('Jäta tervitus!',-57,7,'#243534')
   }
-  posts.forEach(({name,message},i)=>{
+  const legacy=posts.filter(p=>p.u==null).slice(0,2)
+  posts.forEach(post=>{
+    const {name,message,u,v}=post
+    if(u!=null){
+      const start=u*94-47,top=v*54-86-(v>.5?8:0)
+      line(message,top,4,'#182e31',start,u>.5)
+      line(name,top+4.5,3,'#974622',start,u>.5)
+      return
+    }
+    const i=legacy.indexOf(post)
+    if(i<0)return
     line(name,-82+24*i,5.5,'#974622')
     line(message,-75+24*i,7,'#182e31')
   })
@@ -1329,22 +1382,20 @@ function drawBoardText(ctx,{x,y,z,side},camera,screen,near){
 
 function drawHedge(origin,surface,visible){
   const [x,y,z]=delta3(World.noticeBoard,origin)
-  const {radius,halfWidth,gap}=World.hedge
-  const count=40,step=(2*Math.PI-2*gap)/count
+  const {radius,halfWidth}=World.hedge
+  const count=40,step=2*Math.PI/count
   const point=(angle,r,h)=>[x+Math.sin(angle)*r,y-h,z-Math.cos(angle)*r]
   function section(i){
-    const a=gap+i*step,h=51+4*Math.sin(i*4.7)+3*Math.cos(i*1.3)
+    const a=i*step,h=51+4*Math.sin(i*4.7)+3*Math.cos(i*1.3)
     return [[-1,-3],[-1,h-10],[-.65,h],[.65,h],[1,h-10],[1,-3]]
       .map(([w,t])=>point(a,radius+w*halfWidth,t))
   }
   const greens=['#266348','#438852','#79b85b','#549a48','#21583b']
   const leaves=['#75b957','#479958','#94c962','#39804b']
   for(let i=0;i<count;i++){
-    const a=gap+(i+.5)*step
+    const a=(i+.5)*step
     if(!visible(point(a,radius,25),40))continue
-    const left=section(i),right=section(i+1)
-    if(i===0)surface(left,'#327344')
-    if(i===count-1)surface(right,'#327344')
+    const left=section(i),right=section((i+1)%count)
     for(let j=0;j<5;j++){
       surface([left[j],right[j],right[j+1],left[j+1]],greens[j])
     }

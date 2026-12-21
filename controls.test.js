@@ -304,9 +304,10 @@ test('only a close click on the visible board side focuses writing and Enter pos
     arena.getBoundingClientRect=()=>({left:0,top:0})
     note.focus=()=>{note.focused=true}
     note.blur=()=>{note.focused=false}
-    const click={clientX:400,clientY:250}
+    const click={clientX:353,clientY:277}
     for(const side of [-1,1]){
-      boardFace={side,poly:[[-80,-50],[80,-50],[60,50],[-60,50]]}
+      boardFace={side,plane:{x:0,y:0,z:0,side},eye:[0,-59,side*80],lens:160,
+        axes:[[side,0,0],[0,1,0],[0,0,-side]],poly:[[-80,-50],[80,-50],[60,50],[-60,50]]}
       me.body={ground:true,x:World.noticeBoard.slice()}
       me.body.x[2]+=side*150
       clickBoard(click)
@@ -323,5 +324,23 @@ test('only a close click on the visible board side focuses writing and Enter pos
     }
   `,context)
   assert.deepEqual(requests.map(p=>p.side),[-1,1])
+  assert.deepEqual(requests.map(p=>[p.u,p.v]),[[.25,.75],[.25,.75]])
   players.clear()
+})
+
+test('hedge joins its final section to the first without a gap',()=>{
+  const {context}=setupControls()
+  const edges=vm.runInContext(`
+    const rim=[]
+    drawHedge([0,0,0],(poly,color)=>{
+      if(color==='#79b85b')rim.push(poly)
+    },()=>true)
+    rim
+  `,context)
+  assert.ok(edges.length>0)
+  edges.forEach((face,i)=>{
+    const next=edges[(i+1)%edges.length]
+    assert.deepEqual(face[1],next[0])
+    assert.deepEqual(face[2],next[3])
+  })
 })

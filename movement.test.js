@@ -845,7 +845,7 @@ test('pumping a hanging tail can launch the worm to another tree and continue cl
   players.clear()
 })
 
-test('the board hedge protects the worm and its trailing tail, even at the opening',()=>{
+test('the board hedge protects the worm and its trailing tail, around the entire ring',()=>{
   const {hunt}=require('./server')
   const {noticeBoard:[x,,z],hedge}=require('./world')
   const h=hedgehogs[0]

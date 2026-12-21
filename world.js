@@ -7,7 +7,7 @@ const World=(()=>{
   }
   const grove=[[0,0,0],[0,0,850],[810,0,415]]
   const noticeBoard=[270,290,1275]
-  const hedge={radius:135,halfWidth:14,gap:.28}
+  const hedge={radius:135,halfWidth:14}
   function nearBoard(p){
     if(!p?.body?.ground||p.apple>=0||p.flight||p.falling)return false
     const [x,y,z]=p.body.x
