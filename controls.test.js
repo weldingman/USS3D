@@ -2,7 +2,7 @@ const test=require('node:test')
 const assert=require('node:assert/strict')
 const vm=require('node:vm')
 const fs=require('node:fs')
-const {command,players,leave,tick}=require('./server')
+const {command,players,leave,tick,apples}=require('./server')
 
 function setupControls(){
   const p={node:0,score:0}
@@ -77,7 +77,12 @@ test('held W keeps moving without animation frames and release stops immediately
   for(let i=0;i<45;i++){
     pulse()
     tick()
-    context.packet=JSON.stringify({players:[{...p,id:0}],ages:Array(18).fill(null),gone:[]})
+    const now=Date.now()
+    context.packet=JSON.stringify({
+      now,players:[{...p,id:0}],
+      ages:apples.map(a=>a.detached?(now-a.detached)/1000:null),
+      gone:apples.map(a=>[...a.gone])
+    })
     vm.runInContext('ws.onmessage({data:packet})',context)
   }
   assert.equal(p.tree,1)
