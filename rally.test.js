@@ -77,3 +77,59 @@ test('a late arrival cannot join mid-race and leaving the island removes a drive
   act(2,'time',4300)
   assert.equal(read(4350).mode,'time')
 })
+
+test('settings affect steering, acceleration, top speed and drivetrain; the start locks them',()=>{
+  function run(tune,steer=0,ticks=8,late=''){
+    const {act,read}=setup()
+    act(0,'tune:'+tune)
+    act(0,'time')
+    if(late)act(0,'tune:'+late,3200)
+    let car
+    for(let i=0;i<ticks;i++){
+      const now=3100+i*90
+      act(0,'drive:1,'+(i>=5?steer:0),now)
+      car=read(now+90).cars[0]
+    }
+    return car
+  }
+  assert.ok(run('100,100,125,awd').x>run('100,100,75,awd').x)
+  assert.ok(run('100,125,100,awd',0,17).x>run('100,75,100,awd',0,17).x)
+  assert.ok(run('125,100,100,awd',1).a>run('75,100,100,awd',1).a)
+  assert.ok(run('100,100,100,rwd',1).a>run('100,100,100,awd',1).a)
+  assert.ok(run('100,100,100,awd',1).a>run('100,100,100,fwd',1).a)
+  assert.deepEqual(run('100,100,75,awd',0,8,'125,125,125,rwd'),run('100,100,75,awd'))
+  assert.deepEqual(run('999,999,999,xyz'),run('125,125,125,awd'))
+})
+test('boost cannot fire early or stack and only forward travel through the blue zone replenishes it',()=>{
+  const {act,read}=setup()
+  act(0,'time')
+  act(0,'boost',2500)
+  assert.equal(read(3000).cars[0].charge,100)
+  act(0,'boost',3100)
+  act(0,'boost',3250)
+  const boosted=read(3350).cars[0]
+  assert.equal(boosted.boostUntil,3100+Rally.boostMs)
+  assert.equal(boosted.charge,0)
+  const other=setup()
+  other.act(0,'time')
+  other.act(0,'drive:1,0',3100)
+  assert.ok(boosted.x>other.read(3350).cars[0].x)
+  let partial=false,full=false
+  for(let t=3440;t<26000;t+=90){
+    const c=read(t).cars[0]
+    if(c.index<=Rally.chargeStart)assert.equal(c.charge,0)
+    if(c.charge>0&&c.charge<100)partial=true
+    if(c.index>=Rally.chargeEnd){
+      assert.equal(c.charge,100)
+      act(0,'boost',t)
+      act(0,'reset',t)
+      assert.equal(read(t).cars[0].charge,0)
+      full=true
+      break
+    }
+    const [x,y]=Rally.point(c.index+5)
+    const error=Math.sin(Math.atan2(y-c.y,x-c.x)-c.a)
+    act(0,'drive:1,'+(Math.abs(error)<.12?0:Math.sign(error)),t)
+  }
+  assert.ok(partial&&full)
+})

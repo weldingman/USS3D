@@ -12,11 +12,21 @@ const Rally=(()=>{
   const size=path.length,laps=3
   const point=i=>path[(i%size+size)%size]
   const angle=i=>Math.atan2(point(i+1)[1]-point(i-1)[1],point(i+1)[0]-point(i-1)[0])
+  const chargeStart=182,chargeEnd=202,boostMs=1500
+  const defaults={turn:100,top:100,accel:100,drive:'awd'}
+  function tuning(value){
+    const settings={...defaults}
+    for(const k of ['turn','top','accel']){
+      if(Number.isInteger(value?.[k]))settings[k]=Math.max(75,Math.min(125,value[k]))
+    }
+    if(['awd','fwd','rwd'].includes(value?.drive))settings.drive=value.drive
+    return settings
+  }
   function place(car,i,offset=0){
     const [x,y]=point(i),a=angle(i)
-    Object.assign(car,{x:x-offset*Math.sin(a),y:y+offset*Math.cos(a),a,speed:0,index:i})
+    Object.assign(car,{x:x-offset*Math.sin(a),y:y+offset*Math.cos(a),a,speed:0,slip:0,index:i})
   }
-  function advance(car,dt){
+  function advance(car,dt,now){
     const bot=car.id<0
     let {gas,steer}=car
     if(bot){
@@ -25,17 +35,35 @@ const Rally=(()=>{
       steer=Math.max(-1,Math.min(1,Math.sin(error)*4))
       gas=car.speed<(car.id===-1?191:166)-Math.abs(steer)*45?1:0
     }
-    const turn=3.45*Math.min(1,.25+Math.abs(car.speed)/85)
-    car.a+=steer*turn*dt*(car.speed<0?-1:1)
-    car.speed+=(gas*(gas*car.speed<0?450:260)-car.speed*(gas?1:1.9))*dt
-    car.speed=Math.max(-95,Math.min(252,car.speed))
-    car.x+=Math.cos(car.a)*car.speed*dt
-    car.y+=Math.sin(car.a)*car.speed*dt
+    const boost=now<car.boostUntil
+    const {turn,top,accel,drive}=car.setup
+    const load=Math.min(1,Math.abs(car.speed)/220)*Math.max(0,gas)
+    // Front drive pushes wide under power. Rear drive allows a controlled slide.
+    const response=drive==='fwd'?1-.24*load:drive==='rwd'?1+.19*load:1
+    const yaw=steer*3.45*turn/100*response*Math.min(1,.25+Math.abs(car.speed)/85)
+    car.a+=yaw*dt*(car.speed<0?-1:1)
+    const slide=drive==='rwd'?-.33*steer*load:0
+    car.slip+=(slide-car.slip)*Math.min(1,dt*7)
+    const traction=drive==='awd'?1:drive==='fwd' ? .94 : .9
+    const power=boost&&gas>=0?1:gas
+    const throttle=power*car.speed<0?450:260*accel/100*traction
+    const limit=252*top/100
+    const drag=power?throttle/(limit*1.03):1.9
+    car.speed+=(power*throttle+(boost&&gas>=0?235:0)-car.speed*drag)*dt
+    car.speed=Math.max(-95,Math.min(limit*(boost?1.4:1),car.speed))
+    car.x+=Math.cos(car.a+car.slip)*car.speed*dt
+    car.y+=Math.sin(car.a+car.slip)*car.speed*dt
     let distance=Infinity,next=car.index
     for(let i=car.index-6;i<=car.index+6;i++){
       const [x,y]=point(i),d=(car.x-x)**2+(car.y-y)**2
       if(d<distance){distance=d;next=i}
     }
+    // Only new forward progress charges the battery, never waiting or reversing.
+    for(let i=car.furthest+1;i<=next;i++){
+      const n=i%size
+      if(n>chargeStart&&n<=chargeEnd)car.charge=Math.min(100,car.charge+100/(chargeEnd-chargeStart))
+    }
+    car.furthest=Math.max(car.furthest,next)
     car.index=next
     if(distance>39**2){
       const [x,y]=point(next),scale=39/Math.sqrt(distance)
@@ -46,12 +74,12 @@ const Rally=(()=>{
   }
   function race(near){
     let cars=[],mode='',start=0,clock=0,ended=0
-    const drivers=new Map()
+    const drivers=new Map(),settings=new WeakMap()
     function clear(){
       cars=[];drivers.clear();mode='';start=clock=ended=0
     }
-    function add(id,name){
-      const car={id,name,gas:0,steer:0,finish:0}
+    function add(id,name,setup=defaults){
+      const car={id,name,setup,gas:0,steer:0,finish:0,charge:100,boostUntil:0,furthest:0}
       place(car,-Math.floor(cars.length/2)*4,cars.length%2?17:-17)
       cars.push(car)
       return car
@@ -69,18 +97,31 @@ const Rally=(()=>{
       if(!near(p))return
       if(ended&&['time','bots','multi'].includes(action))clear()
       const car=drivers.get(p)
+      if(action.startsWith('tune:')){
+        if(start&&!ended)return
+        const [turn,top,accel,drive]=action.slice(5).split(',')
+        const setup=tuning({turn:Number(turn),top:Number(top),accel:Number(accel),drive})
+        settings.set(p,setup)
+        if(car&&!ended)car.setup=setup
+        return
+      }
       if(!car){
         if(!['time','bots','multi'].includes(action)||cars.length>=8||
            mode&&(mode!=='multi'||action!=='multi'||start))return
         mode=action
         p.walk=0
-        drivers.set(p,add(p.id,p.name))
+        drivers.set(p,add(p.id,p.name,settings.get(p)))
         if(mode==='bots'){add(-1,'Välk');add(-2,'Turbo')}
         if(mode!=='multi')start=now+3000
         return
       }
       if(action==='start'&&mode==='multi'&&!start&&drivers.size>=2){start=now+3000;return}
       if(car.finish||ended)return
+      if(action==='boost'&&start&&now>=start&&car.charge>=100&&now>=car.boostUntil){
+        car.charge=0
+        car.boostUntil=now+boostMs
+        car.speed=Math.max(0,car.speed)+65
+      }
       if(action==='reset'&&start&&now>=start)place(car,car.index)
       if(/^drive:-?[01],-?[01]$/.test(action)){
         ;[car.gas,car.steer]=action.slice(6).split(',').map(Number)
@@ -98,7 +139,7 @@ const Rally=(()=>{
           for(const car of cars){
             if(car.finish)continue
             if(car.until<clock)car.gas=car.steer=0
-            advance(car,ms/1000)
+            advance(car,ms/1000,clock)
             if(car.index>=size*laps){car.finish=clock-start;car.speed=0}
           }
           for(let i=0;i<cars.length;i++)for(let j=0;j<i;j++){
@@ -112,10 +153,10 @@ const Rally=(()=>{
         }
         if(cars.every(c=>c.finish)||now-start>=180000||cars.some(c=>c.finish&&now-start-c.finish>30000))ended=now
       }
-      return {mode,start,ended,cars:cars.map(({id,name,x,y,a,index,finish})=>({id,name,x,y,a,index,finish}))}
+      return {mode,start,ended,cars:cars.map(({id,name,x,y,a,index,finish,charge,boostUntil})=>({id,name,x,y,a,index,finish,charge,boostUntil}))}
     }
     return {tick,command}
   }
-  return {path,size,angle,point,laps,race}
+  return {path,size,angle,point,laps,race,tuning,chargeStart,chargeEnd,boostMs}
 })()
 if(typeof module!=='undefined')module.exports=Rally

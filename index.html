@@ -80,6 +80,19 @@ button{min-height:38px}#hint{margin:6px 0;font-size:12px}section{height:auto;min
 #pedals button{width:clamp(44px,13vw,90px);height:44px;font-size:19px;touch-action:none}
 #pedals button:active{background:#288465}
 @media(any-pointer:coarse),(max-width:760px){#pedals{display:flex}#race small{display:none}#race{padding:7px}#race button{padding:6px;font-size:12px}#raceRank{font-size:11px}#circuit{max-height:calc(96dvh - 190px)}}
+#garage:not([hidden]){display:grid;grid-template-columns:repeat(4,1fr);gap:10px 20px;align-items:center;margin:6px auto 10px;padding:10px 14px;background:#193747;border-radius:10px}
+#garage label{display:block;color:#ffefcf;text-align:left;font:bold 13px Arial}
+#garage output{float:right;color:#80ffd3;font:12px monospace}
+#garage input,#garage select{display:block;width:100%;margin:6px 0 0;accent-color:#54efbf}
+#garage select{background:#102534;color:#fff4d5;border:1px solid #649199;padding:5px;border-radius:6px}
+#garageInfo{grid-column:1/-1;color:#c3e3ed;font:12px Arial}
+#race:has(#garage:not([hidden])) #circuit{max-height:calc(96dvh - 270px)}
+#race #boost{background:linear-gradient(90deg,#61e7ff var(--charge),#264959 var(--charge));min-width:145px;color:#0b2941;font:bold 14px monospace;border:1px solid #8ef1ff;opacity:1}
+#race #boost:disabled{color:white;text-shadow:0 1px 3px #142732,0 0 3px #142732}
+#race #boost.ready{box-shadow:0 0 12px #61e7ff55}
+#boost[hidden]{display:none}
+#raceActions{display:inline-block}
+@media(max-width:700px){#garage:not([hidden]){grid-template-columns:repeat(2,1fr);padding:8px}#garage label{font-size:12px}#race:has(#garage:not([hidden])) #circuit{max-height:calc(96dvh - 360px)}#race #boost{min-width:120px}}
 </style>
 <main>
 <header><h1>ÕUNAUSS <em>3D</em></h1><label><span>MÄNGIJA </span><input id="nickname" aria-label="Mängija nimi" placeholder="Sinu nimi" maxlength="16" autocomplete="off"></label><span id="status">Ühendan…</span></header>
@@ -98,9 +111,18 @@ button{min-height:38px}#hint{margin:6px 0;font-size:12px}section{height:auto;min
 <dialog id="race" aria-label="Õunaralli">
 <header><h2>ÕUNARALLI</h2><span id="raceStatus"></span><button id="raceClose" aria-label="Lahku rallilt">✕</button></header>
 <canvas id="circuit" aria-label="Kolmeringiline võidusõit töölaual"></canvas>
-<div id="raceRank"></div><div id="raceActions"></div>
+<div id="raceRank"></div>
+<div id="garage">
+<label>Roolitundlikkus <output id="turnValue"></output><input type="range" min="75" max="125" step="5" id="turn"></label>
+<label>Tippkiirus <output id="topValue"></output><input type="range" min="75" max="125" step="5" id="top"></label>
+<label>Kiirendus <output id="accelValue"></output><input type="range" min="75" max="125" step="5" id="accel"></label>
+<label>Vedu<select id="drive"><option value="rwd">Tagavedu</option><option value="fwd">Esivedu</option><option value="awd">4×4</option></select></label>
+<div id="garageInfo"></div>
+</div>
+<button id="boost" hidden>⚡ BOOST</button>
+<div id="raceActions"></div>
 <div id="pedals"><div><button data-drive="KeyA" aria-label="Vasakule">◀</button><button data-drive="KeyD" aria-label="Paremale">▶</button></div><div><button data-drive="KeyS">Pidur</button><button data-drive="KeyW">Gaas</button></div></div>
-<small>WASD või nooled · W gaas · S pidur ja tagurdamine · A/D rool · R tagasi rajale · Esc lahkub</small>
+<small>Tühik · boost 1,5 s · W gaas · S pidur ja tagurdamine · A/D rool · R tagasi rajale · Esc lahkub</small>
 </dialog>
 <script src="/rally.js"></script>
 <script src="/p5.js"></script><script src="/world.js"></script><script src="/game.js"></script>
