@@ -409,3 +409,35 @@ test('board drawing leaves the p5 stroke function available across worm frames',
   assert.equal(mouths,2)
   players.clear()
 })
+
+test('FPV picks the visible chess piece, keeps selection across presence changes and sends a legal move',()=>{
+  const {context}=setupControls()
+  const sent=[]
+  context.record=s=>sent.push(s)
+  vm.runInContext(`
+    ws.send=record
+    id=0;width=800;height=500
+    arena.getBoundingClientRect=()=>({left:0,top:0})
+    me.body={ground:true,x:[-470,290,495],forward:[0,0,-1]}
+    state={players:[me],chess:{white:0,black:1,turn:'w',moves:['e2e4'],pieces:'',last:'',paused:true}}
+  `,context)
+  vm.runInContext(fs.readFileSync(__dirname+'/chess-ui.js','utf8'),context)
+  const table=context.window.chessTable
+  function tap(sq){
+    const poly=[[-10,-10],[10,-10],[10,10],[-10,10]]
+    table.clear()
+    table.capture({poly,chessSquare:'a1'})
+    table.capture({poly,chessSquare:sq})
+    assert.ok(table.click({clientX:400,clientY:250}))
+  }
+  tap('e2')
+  assert.ok(table.playing)
+  vm.runInContext('state.chess.paused=false;state.chess.black=-1',context)
+  table.sync()
+  assert.match(table.hint(),/e2/)
+  tap('e4')
+  assert.deepEqual(sent.filter(s=>s.startsWith('chess:')),['chess:open','chess:e2e4'])
+  table.close()
+  assert.equal(sent.at(-1),'chess:leave')
+  players.clear()
+})

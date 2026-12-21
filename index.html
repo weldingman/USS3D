@@ -44,7 +44,11 @@ button{min-height:38px}#hint{margin:6px 0;font-size:12px}section{height:auto;min
 #pens button[aria-pressed=true]{background:#56ffbd;color:#142945}
 #paper{touch-action:none;user-select:none}
 #paper input{user-select:text}
-#chess{background:#102039;color:#f5f7ff;border:1px solid #516887;border-radius:16px;padding:14px;width:min(96vw,550px);text-align:center;--size:min(86vw,calc(96dvh - 175px),480px)}
+#chessHud{position:absolute;left:8px;top:8px;z-index:4}
+#chessHud button,#play3d{font-size:12px;min-height:28px;padding:6px 9px}
+#chessHud button{box-shadow:0 2px #17294b;background:#12243b;color:#96ffda}
+#promote button{color:#ffdc91;font-size:17px}
+#chess{background:#102039;color:#f5f7ff;border:1px solid #516887;border-radius:16px;padding:14px;width:min(96vw,550px);text-align:center;--size:min(86vw,calc(96dvh - 215px),480px)}
 #chess::backdrop{background:#040919b8}
 #chess h2{margin:0;font-size:19px;color:#65ffbd}
 #chessClose{background:none;color:white;box-shadow:none;font-size:22px;padding:2px 8px;min-height:0}
@@ -65,14 +69,14 @@ button{min-height:38px}#hint{margin:6px 0;font-size:12px}section{height:auto;min
 <main>
 <header><h1>ÕUNAUSS <em>3D</em></h1><label><span>MÄNGIJA </span><input id="nickname" aria-label="Mängija nimi" placeholder="Sinu nimi" maxlength="16" autocomplete="off"></label><span id="status">Ühendan…</span></header>
 <div class="row"><div><small>PUNKTID </small><strong id="score">000</strong></div><div id="rank"></div></div>
-<div id="arena"><div id="paper" hidden><div id="posts"></div><canvas id="ink" width="470" height="270"></canvas><div id="pens"><button id="pen" aria-pressed="true">✎ Pliiats</button><button id="eraser" aria-pressed="false">Kustukumm</button></div><input id="note" aria-label="Sõnum tahvlile" autocomplete="off" placeholder="Kirjuta siia…" maxlength="240" enterkeyhint="send"><div id="feedback" role="status"></div></div><div id="fallTimer" hidden>Õun kukub · <span id="fallTime"></span><div><i id="fallBar"></i></div></div><div id="stick" hidden aria-label="Liikumiskang"><div id="knob"></div></div><div id="duel" role="status" hidden></div></div>
+<div id="arena"><div id="chessHud" hidden><button id="topView">F · Ülaltvaade</button><span id="promote"></span></div><div id="paper" hidden><div id="posts"></div><canvas id="ink" width="470" height="270"></canvas><div id="pens"><button id="pen" aria-pressed="true">✎ Pliiats</button><button id="eraser" aria-pressed="false">Kustukumm</button></div><input id="note" aria-label="Sõnum tahvlile" autocomplete="off" placeholder="Kirjuta siia…" maxlength="240" enterkeyhint="send"><div id="feedback" role="status"></div></div><div id="fallTimer" hidden>Õun kukub · <span id="fallTime"></span><div><i id="fallBar"></i></div></div><div id="stick" hidden aria-label="Liikumiskang"><div id="knob"></div></div><div id="duel" role="status" hidden></div></div>
 <section><button id="fpv">B · FPV</button><button hidden id="mouseMode">Hiir · lohista</button><button id="release" hidden>Lase lahti</button><button id="eat" hidden>Tühik · hammusta</button><button id="skin" hidden>Koorele</button><button id="back" hidden>↩ Puule</button><button id="near" hidden>Q −</button><button id="far" hidden>E +</button><button id="view" hidden>Vaade · 3D</button><button id="reset">↺</button><div id="hint">Vali õun ja uss ronib selleni mööda oksi.</div></section>
 <footer><span>WASD / nooled · liigu</span><span id="mode">ÕUNAPUU</span><span>◆ +10 PUNKTI</span></footer>
 </main>
 <dialog id="chess" aria-label="Male">
 <div style="display:flex;align-items:center;justify-content:space-between;gap:8px"><h2>♞ Male</h2><span id="chessPlayers"></span><button id="chessClose" aria-label="Lahku lauast">×</button></div>
 <div id="squares"></div>
-<div id="chessStatus" role="status"></div><div id="chessActions"></div>
+<button id="play3d" hidden>Mängi FPV-s</button><div id="chessStatus" role="status"></div><div id="chessActions"></div>
 <small>Esc või × sulgeb laua · pooleli jäänud seis säilib</small>
 </dialog>
 

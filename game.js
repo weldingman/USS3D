@@ -463,6 +463,7 @@ el('eat').onclick=()=>{
 }
 window.addEventListener('keydown',e=>{
   if(window.chessTable?.open)return
+  if(e.code==='Escape'&&window.chessTable?.playing){window.chessTable.close();return}
   if(e.code==='KeyF'&&!e.repeat&&World.nearChess(me)){window.chessTable?.enter();return}
   if(editing){if(e.key==='Escape')closePaper();return}
   if(e.code==='Space'&&me?.hanging){
@@ -1071,6 +1072,7 @@ el('mouseMode').onclick=()=>{
   mouseMode()
 }
 el('fpv').onclick=()=>{
+  if(window.chessTable?.playing)window.chessTable.close()
   stopWalking()
   closePaper()
   fpv=!fpv
@@ -1205,6 +1207,11 @@ function drawFPV(){
   }
   let lens=Math.min(width*.46,height*(tree?.50:.43))
   const near=tree?3:.035
+  if(window.chessTable?.playing&&World.nearChess(me)){
+    eye=add3(base,[0,-85,0])
+    const [x,,z]=delta3(base,World.chessBoard)
+    lens=Math.min(width,height)*Math.hypot(x,z,67)/133
+  }
   if(editing){
     const [x,y,z]=World.noticeBoard
     eye=[x,y-59,z+editing*86.3]
@@ -1227,7 +1234,7 @@ function drawFPV(){
   }
   const screen=p=>[lens*p[0]/p[2],lens*p[1]/p[2]]
   const queue=[]
-  function surface(poly,paint,edge,lettering){
+  function surface(poly,paint,edge,lettering,chessSquare){
     const points=poly.map(camera),cut=[]
     for(let i=0;i<points.length;i++){
       const a=points[i],b=points[(i+1)%points.length]
@@ -1235,7 +1242,7 @@ function drawFPV(){
       if((a[2]>=near)!==(b[2]>=near))cut.push(mix3(a,b,(near-a[2])/(b[2]-a[2])))
     }
     if(cut.length<3)return
-    queue.push({paint,edge,lettering,z:cut.reduce((s,p)=>s+p[2],0)/cut.length,poly:cut.map(screen)})
+    queue.push({paint,edge,lettering,chessSquare,z:cut.reduce((s,p)=>s+p[2],0)/cut.length,poly:cut.map(screen)})
   }
   function fruit(i,center,size,chunk=null,growth=null){
     const gone=growth!=null?new Set():chunk?chunkGone(chunk):new Set(state.gone[i])
@@ -1263,7 +1270,7 @@ function drawFPV(){
   }
   if(tree&&visible(delta3(World.chessBoard,origin),185)){
     drawHedge(origin,surface,visible,World.chessBoard)
-    window.chessTable?.draw(origin,surface,camera,screen,near,visible)
+    window.chessTable?.draw(origin,surface,camera,visible)
   }
   if(tree)drawHedgehogs(origin,surface,p=>visible(p,46)&&camera(p)[2]<770)
   for(const piece of state.scraps||[]){
@@ -1359,6 +1366,7 @@ function drawFPV(){
   ctx.save()
   if(me.body?.ground)drawMeadow(ctx,eye,axes,lens)
   for(const item of queue.sort((a,b)=>b.z-a.z)){
+    if(item.chessSquare!==undefined&&World.nearChess(me))window.chessTable.capture(item)
     ctx.beginPath()
     for(const p of item.poly)ctx.lineTo(...p)
     ctx.closePath()
@@ -1397,8 +1405,8 @@ function drawFPV(){
   noFill();stroke('#071126');strokeWeight(5);circle(0,0,16)
   stroke('#62ffce');strokeWeight(2);circle(0,0,16);point(0,0)
   noStroke();fill('#091326df');rect(-124,height*.4-17,248,34,10)
-  if(me.body?.ground)orchardMap(axes)
-  fill('#ffffff');text(skin!==undefined?(targetBlock?(touchUI?'Hammusta':'Tühik · hammusta'):'Sihi õuna · R'):me.flight?'Lend':state.hedgehogs?.some(h=>h.target===id)?'Siil jälitab sind!':me.falling?'Kukud…':me.hanging?swingGuide():tree?(me.body.ground?(World.nearChess(me)?'Klõpsa malelaual · F':boardFace&&canWrite(boardFace.side)?'Klõpsa tahvlil':'Maapind'):me.body.limb<=3?'Tüvi':'Oks'):'↑  '+focus.label,0,height*.4)
+  if(me.body?.ground&&!window.chessTable?.playing)orchardMap(axes)
+  fill('#ffffff');text(skin!==undefined?(targetBlock?(touchUI?'Hammusta':'Tühik · hammusta'):'Sihi õuna · R'):me.flight?'Lend':state.hedgehogs?.some(h=>h.target===id)?'Siil jälitab sind!':me.falling?'Kukud…':me.hanging?swingGuide():tree?(me.body.ground?(World.nearChess(me)?window.chessTable.hint():boardFace&&canWrite(boardFace.side)?'Klõpsa tahvlil':'Maapind'):me.body.limb<=3?'Tüvi':'Oks'):'↑  '+focus.label,0,height*.4)
 }
 
 // Local coordinates: snout along +X, height above the grass along +Y.
