@@ -82,7 +82,7 @@ function hitBoard(poly,x,y){
   return sign!==0
 }
 function clickBoard(e){
-  if(window.chessTable?.click(e))return
+  if(window.rallyUI?.click(e)||window.chessTable?.click(e))return
   if(!boardFace||!canWrite(boardFace.side))return
   const rect=arena.getBoundingClientRect()
   const locked=document.pointerLockElement===arena
@@ -312,6 +312,7 @@ function connect(){
     for(const player of state.players)if(player.exposed)joinGroundTail(player)
     me=state.players.find(p=>p.id===id)
     if(previous===undefined&&me.body?.ground&&!fpv)el('fpv').click()
+    window.rallyUI?.sync()
     window.chessTable?.sync()
     if(editing&&!canWrite(editing))closePaper()
     preview=flightPreview(me,state)
@@ -420,6 +421,7 @@ function connect(){
     }else if(me.falling)el('mode').textContent='KUKUD'
   }
   ws.onclose=e=>{
+    window.rallyUI?.close()
     window.chessTable?.close()
     closePaper()
     stopWalking()
@@ -462,7 +464,8 @@ el('eat').onclick=()=>{
   send('bite:'+targetBlock.k+':'+targetBlock.dir.join(','))
 }
 window.addEventListener('keydown',e=>{
-  if(window.chessTable?.open)return
+  if(window.rallyUI?.open||window.chessTable?.open)return
+  if(e.code==='KeyF'&&!e.repeat&&World.nearRally(me)){window.rallyUI?.enter();return}
   if(e.code==='Escape'&&window.chessTable?.playing){window.chessTable.close();return}
   if(e.code==='KeyF'&&!e.repeat&&World.nearChess(me)){window.chessTable?.enter();return}
   if(editing){if(e.key==='Escape')closePaper();return}
@@ -968,6 +971,7 @@ function insideApple(){
 }
 function draw(){
   boardFace=null
+  window.rallyUI?.clear()
   window.chessTable?.clear()
   labels.length=0
   breezeTime=millis()/1000
@@ -1268,6 +1272,10 @@ function drawFPV(){
     drawHedge(origin,surface,visible)
     drawBoard(origin,surface,eye)
   }
+  if(tree&&visible(delta3(World.rallyIsland,origin),185)){
+    drawHedge(origin,surface,visible,World.rallyIsland)
+    window.rallyUI?.draw(origin,surface,camera,screen,near)
+  }
   if(tree&&visible(delta3(World.chessBoard,origin),185)){
     drawHedge(origin,surface,visible,World.chessBoard)
     window.chessTable?.draw(origin,surface,camera,visible,eye)
@@ -1406,7 +1414,7 @@ function drawFPV(){
   stroke('#62ffce');strokeWeight(2);circle(0,0,16);point(0,0)
   noStroke();fill('#091326df');rect(-124,height*.4-17,248,34,10)
   if(me.body?.ground&&!window.chessTable?.playing)orchardMap(axes)
-  fill('#ffffff');text(skin!==undefined?(targetBlock?(touchUI?'Hammusta':'Tühik · hammusta'):'Sihi õuna · R'):me.flight?'Lend':state.hedgehogs?.some(h=>h.target===id)?'Siil jälitab sind!':me.falling?'Kukud…':me.hanging?swingGuide():tree?(me.body.ground?(World.nearChess(me)?window.chessTable.hint():boardFace&&canWrite(boardFace.side)?'Klõpsa tahvlil':'Maapind'):me.body.limb<=3?'Tüvi':'Oks'):'↑  '+focus.label,0,height*.4)
+  fill('#ffffff');text(skin!==undefined?(targetBlock?(touchUI?'Hammusta':'Tühik · hammusta'):'Sihi õuna · R'):me.flight?'Lend':state.hedgehogs?.some(h=>h.target===id)?'Siil jälitab sind!':me.falling?'Kukud…':me.hanging?swingGuide():tree?(me.body.ground?(World.nearRally(me)?'Õunaralli · F':World.nearChess(me)?window.chessTable.hint():boardFace&&canWrite(boardFace.side)?'Klõpsa tahvlil':'Maapind'):me.body.limb<=3?'Tüvi':'Oks'):'↑  '+focus.label,0,height*.4)
 }
 
 // Local coordinates: snout along +X, height above the grass along +Y.
@@ -1700,6 +1708,13 @@ function orchardMap(axes,large=false){
       text('Nälg '+Math.round(h.hunger)+'%',u,v-9)
     }
   }
+  const [rx,ry]=mapPoint(World.rallyIsland)
+  noStroke();fill('#286649');circle(rx,ry,19)
+  for(let i=0;i<4;i++)for(let j=0;j<3;j++){
+    fill((i+j)%2?'#101b25':'#ffedbc')
+    rect(rx-6+3*i,ry-5+3*j,3,3)
+  }
+  if(large){textSize(7);fill('#ffedbc');text('Ralli',rx,ry+14)}
   const [cx,cy]=mapPoint(World.chessBoard)
   noStroke();fill('#286649');circle(cx,cy,19)
   fill('#fff0bc');textSize(14);text('♞',cx,cy)

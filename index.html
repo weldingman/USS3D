@@ -65,6 +65,21 @@ button{min-height:38px}#hint{margin:6px 0;font-size:12px}section{height:auto;min
 #squares button:before{content:attr(data-rank);left:2px;top:1px}
 #squares button:after{content:attr(data-file);right:2px;bottom:1px}
 #chessStatus{font-weight:bold;margin:10px 0 4px}#chessActions{min-height:34px;font-size:13px}#chessActions button{font-size:12px;min-height:0}
+#race{width:min(97vw,1100px);padding:12px;background:#102534;color:#fff4d5;border:1px solid #42665e;border-radius:16px;text-align:center;max-height:98dvh}
+#race::backdrop{background:#040919dc}
+#race header{height:auto;min-height:36px;border:none;gap:6px}
+#race h2{margin:0;color:#ffda65;font:bold italic clamp(16px,3vw,26px) Arial}
+#raceStatus{font:bold clamp(11px,1.8vw,16px) monospace}
+#race button{font-size:13px;letter-spacing:0;padding:7px 12px;box-shadow:none;min-height:28px}
+#raceClose,#pedals button{background:#2b4858;color:white}
+#circuit{width:100%;height:auto;max-height:calc(96dvh - 170px);object-fit:contain;min-height:115px;margin:6px auto;border-radius:10px}
+#raceRank{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 14px;font:bold 13px monospace;overflow-wrap:anywhere}
+#raceActions{margin:5px 0}
+#race small{font-size:11px;letter-spacing:0}
+#pedals{display:none;touch-action:none;user-select:none;justify-content:space-between}
+#pedals button{width:clamp(44px,13vw,90px);height:44px;font-size:19px;touch-action:none}
+#pedals button:active{background:#288465}
+@media(any-pointer:coarse),(max-width:760px){#pedals{display:flex}#race small{display:none}#race{padding:7px}#race button{padding:6px;font-size:12px}#raceRank{font-size:11px}#circuit{max-height:calc(96dvh - 190px)}}
 </style>
 <main>
 <header><h1>ÕUNAUSS <em>3D</em></h1><label><span>MÄNGIJA </span><input id="nickname" aria-label="Mängija nimi" placeholder="Sinu nimi" maxlength="16" autocomplete="off"></label><span id="status">Ühendan…</span></header>
@@ -80,6 +95,15 @@ button{min-height:38px}#hint{margin:6px 0;font-size:12px}section{height:auto;min
 <small>Esc või × sulgeb laua · pooleli jäänud seis säilib</small>
 </dialog>
 
+<dialog id="race" aria-label="Õunaralli">
+<header><h2>ÕUNARALLI</h2><span id="raceStatus"></span><button id="raceClose" aria-label="Lahku rallilt">✕</button></header>
+<canvas id="circuit" aria-label="Kolmeringiline võidusõit töölaual"></canvas>
+<div id="raceRank"></div><div id="raceActions"></div>
+<div id="pedals"><div><button data-drive="KeyA" aria-label="Vasakule">◀</button><button data-drive="KeyD" aria-label="Paremale">▶</button></div><div><button data-drive="KeyS">Pidur</button><button data-drive="KeyW">Gaas</button></div></div>
+<small>WASD või nooled · W gaas · S pidur ja tagurdamine · A/D rool · R tagasi rajale · Esc lahkub</small>
+</dialog>
+<script src="/rally.js"></script>
 <script src="/p5.js"></script><script src="/world.js"></script><script src="/game.js"></script>
 <script src="/chess-ui.js"></script>
+<script src="/rally-ui.js"></script>
 </html>
