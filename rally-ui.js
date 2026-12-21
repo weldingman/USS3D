@@ -28,7 +28,7 @@
     }
     // Older records have settings and a time but no recorded line.
     if(lap.previous&&(!ghost||lap.previous<ghost.ms)){
-      ghost={ms:lap.previous,body:lap.setup.body,frames:lap.frames}
+      ghost={ms:lap.previous,body:lap.setup.body,paint:lap.setup.paint,frames:lap.frames}
       try{localStorage.setItem('rallyGhost',JSON.stringify(ghost))}catch{}
     }
     el('ghostTime').textContent=ghost?' · Kummitus '+time(ghost.ms):' · Kummitus pärast esimest ringi'
@@ -385,6 +385,19 @@
     if(!faces.some(poly=>hitBoard(poly,locked?0:e.clientX-rect.left-width/2,locked?0:e.clientY-rect.top-height/2)))return false
     enter();return true
   }
+  let demoStart=null
+  function tableCars(race,now){
+    const live=race?.cars.length&&!race.ended
+    if(live||trial||!ghost){
+      demoStart=null
+      return live?race.cars:trial?.cars||null
+    }
+    demoStart??=now
+    const pose=Rally.ghostPose(ghost.frames,(now-demoStart)%ghost.ms)
+    // Older replays stored the paint only with the matching lap record.
+    const paint=ghost.paint||(best?.ms===ghost.ms&&best.setup.paint)||'#80faff'
+    return [{...pose,body:ghost.body,paint}]
+  }
   function draw(origin,surface,camera,screen,near){
     const [x,y,z]=delta3(World.rallyIsland,origin)
     function face(poly,paint){
@@ -412,8 +425,7 @@
       face([edge(i,-5),edge(i,r),edge(i+4,r),edge(i+4,-5)],'#263849')
       if(zone)face([edge(i,r),edge(i,4.2),edge(i+4,4.2),edge(i+4,r)],'#51eaff')
     }
-    const cars=state.rally?.cars
-    const models=cars?.length?cars:[0,94,176].map((i,n)=>({x:point(i)[0],y:point(i)[1],a:angle(i),id:[0,-1,-2][n]}))
+    const models=tableCars(state.rally,performance.now())||[0,94,176].map((i,n)=>({x:point(i)[0],y:point(i)[1],a:angle(i),id:[0,-1,-2][n]}))
     for(const model of models){
       const cos=Math.cos(model.a),sin=Math.sin(model.a)
       const corner=(a,b,h)=>[x+model.x/10-50+a*cos-b*sin,y-h,z+model.y/10-30+a*sin+b*cos]
