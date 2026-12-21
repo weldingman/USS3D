@@ -7,6 +7,11 @@ const World=(()=>{
   }
   const grove=[[0,0,0],[0,0,850],[810,0,415]]
   const noticeBoard=[270,290,1275]
+  const chessBoard=[-470,290,425]
+  function nearChess(p){
+    return !!p?.body?.ground&&p.apple<0&&!p.flight&&!p.falling&&
+      Math.hypot(...p.body.x.map((v,i)=>v-chessBoard[i]))<=108
+  }
   const hedge={radius:135,halfWidth:14}
   function nearBoard(p){
     if(!p?.body?.ground||p.apple>=0||p.flight||p.falling)return false
@@ -154,6 +159,6 @@ const joints=nodes.map(([x,y,z],i)=>{
     }
     if(x[1]>=290){x[1]=290;return {apple:-1}}
   }
-  return {bottomLayer,fruitRock,launchPoint,flightStep,grove,nearBoard,hedge,noticeBoard,anchors,core,groundY,flightTime,landingTime,fruitCenter,onPeel,pickBlock,joints,radii,attach,crawl,bark,nodes,ends,points,cells,key,shape,dirs,route}
+  return {bottomLayer,fruitRock,launchPoint,flightStep,grove,chessBoard,nearChess,nearBoard,hedge,noticeBoard,anchors,core,groundY,flightTime,landingTime,fruitCenter,onPeel,pickBlock,joints,radii,attach,crawl,bark,nodes,ends,points,cells,key,shape,dirs,route}
 })()
 if(typeof module!=='undefined')module.exports=World

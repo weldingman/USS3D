@@ -2,11 +2,12 @@ const http = require('node:http')
 const fs = require('node:fs')
 const {WebSocketServer} = require('ws')
 const sessions=new Map()
+const chess=require('./chess-table')()
 const {identify,storage}=require('./worms')
 const remote=require.main===module?require('./persistence')(__dirname):null
 const worms=storage(__dirname+'/.worms',remote?.changed)
 
-const routes = new Map([['/world.js','world.js'],['/','index.html'],['/game.js','game.js'],['/p5.js','node_modules/p5/lib/p5.min.js']])
+const routes = new Map([['/chess-ui.js','chess-ui.js'],['/world.js','world.js'],['/','index.html'],['/game.js','game.js'],['/p5.js','node_modules/p5/lib/p5.min.js']])
 const server = http.createServer((req,res)=>{
   if(req.url==="/messages")return board(req,res)
   if(req.url==='/')identify(req,res)
@@ -28,7 +29,7 @@ function openBoard(){return require('./board')(__dirname+'/messages.json',token=
   const update=JSON.stringify({boardInk:{[side]:bits}})
   for(const client of wss.clients)if(client.readyState===1)client.send(update)
 },remote?.changed)}
-const {bottomLayer,fruitRock,launchPoint,flightStep,grove,hedge,noticeBoard,anchors,core,groundY,landingTime,fruitCenter,onPeel,pickBlock,joints,attach,crawl,nodes,ends,cells,shape,key,dirs,route,points}=require('./world')
+const {bottomLayer,fruitRock,launchPoint,flightStep,grove,hedge,chessBoard,noticeBoard,anchors,core,groundY,landingTime,fruitCenter,onPeel,pickBlock,joints,attach,crawl,nodes,ends,cells,shape,key,dirs,route,points}=require('./world')
 const players=new Map()
 const slots=grove.length*ends.length
 const growTime=45000
@@ -377,6 +378,9 @@ function dismount(p){
 function groundStep(p){
   const [f,r]=p.drive,[a,,b]=p.body.forward
   const x=p.body.x[0]+2.25*(a*f-b*r),z=p.body.x[2]+2.25*(b*f+a*r)
+  const [cx,,cz]=chessBoard
+  const distance=(u,v)=>Math.max(Math.abs(u-cx),Math.abs(v-cz))
+  if(distance(x,z)<44&&distance(x,z)<distance(p.body.x[0],p.body.x[2]))return true
   const [bx,,bz]=noticeBoard
   if(Math.abs(x-bx)<55&&Math.abs(z-bz)<13&&
     Math.max(Math.abs(x-bx)-55,Math.abs(z-bz)-13)<
@@ -624,6 +628,7 @@ function eatLink(space,source,loose,i){
   }
 }
 function command(p,s){
+  if(s.startsWith('chess:'))return chess.command(p,s.slice(6))
   if(s==='look:off'){delete p.look;return}
   if(s.startsWith('look:')){
     const angles=s.slice(5).split(',').map(Number)
@@ -841,12 +846,11 @@ const hedgehogs=grove.map(([x,,z],i)=>({
   x:x+260*Math.cos(i*2),z:z+260*Math.sin(i*2),angle:i*2,phase:i*2,target:null,chewUntil:0,hunger:60,hungerUpdated:null
 }))
 function sheltered([x,,z]){
-  return Math.hypot(x-noticeBoard[0],z-noticeBoard[2])<=hedge.radius
+  return [noticeBoard,chessBoard].some(([u,,v])=>Math.hypot(x-u,z-v)<=hedge.radius)
 }
 
 // Keep even the snout outside the leaves, around the entire ring.
-function skirtHedge(h,x,z,speed){
-  const [bx,,bz]=noticeBoard
+function skirtHedge(h,x,z,speed,[bx,,bz]){
   const dx=h.x-bx,dz=h.z-bz
   const limit=hedge.radius+hedge.halfWidth+32
   if(Math.hypot(dx,dz)>=limit)return
@@ -930,7 +934,8 @@ function hunt(now){
       h.z=v+63*Math.sin(angle)
       h.angle=angle+side*Math.PI/2
     }
-    skirtHedge(h,x,z,speed)
+    skirtHedge(h,x,z,speed,noticeBoard)
+    skirtHedge(h,x,z,speed,chessBoard)
     const hit=contact||closestFood(h,prey,now,true)
     if(!hit)continue
     h.chewUntil=now+360
@@ -1062,7 +1067,7 @@ function tick(){
     return {deadline:a.fallAt,seconds:Math.ceil(left/1000),progress:left*fallRate(a.eaten)/fallDelay}
   })
   const releaseOffsets=apples.slice(0,slots).map(a=>a.releaseOffset)
-  const msg=JSON.stringify({now,releaseOffsets,timers,growth,hedgehogs,chunks,scraps:[...scraps.values()],players:snapshots,ages:apples.map(a=>a.detached?(Date.now()-a.detached)/1000:null),gone:apples.map(a=>[...a.gone])})
+  const msg=JSON.stringify({now,chess:chess.tick(players,now),releaseOffsets,timers,growth,hedgehogs,chunks,scraps:[...scraps.values()],players:snapshots,ages:apples.map(a=>a.detached?(Date.now()-a.detached)/1000:null),gone:apples.map(a=>[...a.gone])})
   for(const ws of wss.clients)if(ws.readyState===1&&ws.bufferedAmount<65536)ws.send(msg)
 }
 function saveWorld(){

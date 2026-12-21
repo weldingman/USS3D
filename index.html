@@ -44,6 +44,23 @@ button{min-height:38px}#hint{margin:6px 0;font-size:12px}section{height:auto;min
 #pens button[aria-pressed=true]{background:#56ffbd;color:#142945}
 #paper{touch-action:none;user-select:none}
 #paper input{user-select:text}
+#chess{background:#102039;color:#f5f7ff;border:1px solid #516887;border-radius:16px;padding:14px;width:min(96vw,550px);text-align:center;--size:min(86vw,calc(96dvh - 175px),480px)}
+#chess::backdrop{background:#040919b8}
+#chess h2{margin:0;font-size:19px;color:#65ffbd}
+#chessClose{background:none;color:white;box-shadow:none;font-size:22px;padding:2px 8px;min-height:0}
+#chessPlayers{overflow-wrap:anywhere;font-size:13px}
+#squares{display:grid;grid-template-columns:repeat(8,1fr);grid-template-rows:repeat(8,1fr);width:var(--size);height:var(--size);margin:8px auto;border:4px solid #985937;outline:2px solid #e8ad66}
+#squares button{position:relative;display:grid;place-items:center;min-height:0;min-width:0;padding:0;margin:0;border-radius:0;box-shadow:none;font:calc(var(--size)*.098)/1 'DejaVu Sans',serif;color:#101b30;letter-spacing:0}
+#squares .dark{background:#518473}#squares .light{background:#ffdfaa}
+#squares .ivory{color:#fffaf0;-webkit-text-stroke:1px #463423;text-shadow:0 2px 1px #40250866}
+#squares button.last{box-shadow:inset 0 0 0 100px #e4e93d57}
+#squares button.selected{background:#f7b64f}
+#squares button.legal{background-image:radial-gradient(circle,#0c493e88 20%,transparent 22%);box-shadow:inset 0 0 0 3px #1cbe86}
+#squares button:hover{outline:2px solid white;outline-offset:-2px}
+#squares button:before,#squares button:after{position:absolute;font:bold calc(var(--size)*.022) Arial;color:#142330;-webkit-text-stroke:0;text-shadow:none}
+#squares button:before{content:attr(data-rank);left:2px;top:1px}
+#squares button:after{content:attr(data-file);right:2px;bottom:1px}
+#chessStatus{font-weight:bold;margin:10px 0 4px}#chessActions{min-height:34px;font-size:13px}#chessActions button{font-size:12px;min-height:0}
 </style>
 <main>
 <header><h1>ÕUNAUSS <em>3D</em></h1><label><span>MÄNGIJA </span><input id="nickname" aria-label="Mängija nimi" placeholder="Sinu nimi" maxlength="16" autocomplete="off"></label><span id="status">Ühendan…</span></header>
@@ -52,5 +69,13 @@ button{min-height:38px}#hint{margin:6px 0;font-size:12px}section{height:auto;min
 <section><button id="fpv">B · FPV</button><button hidden id="mouseMode">Hiir · lohista</button><button id="release" hidden>Lase lahti</button><button id="eat" hidden>Tühik · hammusta</button><button id="skin" hidden>Koorele</button><button id="back" hidden>↩ Puule</button><button id="near" hidden>Q −</button><button id="far" hidden>E +</button><button id="view" hidden>Vaade · 3D</button><button id="reset">↺</button><div id="hint">Vali õun ja uss ronib selleni mööda oksi.</div></section>
 <footer><span>WASD / nooled · liigu</span><span id="mode">ÕUNAPUU</span><span>◆ +10 PUNKTI</span></footer>
 </main>
+<dialog id="chess" aria-label="Male">
+<div style="display:flex;align-items:center;justify-content:space-between;gap:8px"><h2>♞ Male</h2><span id="chessPlayers"></span><button id="chessClose" aria-label="Lahku lauast">×</button></div>
+<div id="squares"></div>
+<div id="chessStatus" role="status"></div><div id="chessActions"></div>
+<small>Esc või × lahkub lauast ja lõpetab sinu partii</small>
+</dialog>
+
 <script src="/p5.js"></script><script src="/world.js"></script><script src="/game.js"></script>
+<script src="/chess-ui.js"></script>
 </html>
