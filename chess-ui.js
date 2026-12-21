@@ -12,6 +12,7 @@
   }
   function choose(square){
     const c=state.chess
+    if(c.paused)return
     if((c.turn==='w'?c.white:c.black)!==id||!c.bot&&c.black==null||c.result)return
     const moves=c.moves.filter(m=>m.slice(0,4)===selected+square)
     if(moves.length===1){send('chess:'+moves[0]);selected='';promotion=[]}
@@ -22,22 +23,28 @@
   function render(){
     const c=state.chess
     const black=c.black===id,seated=black||c.white===id
-    const player=n=>state.players.find(p=>p.id===n)?.name||'…'
+    const player=(n,name)=>state.players.find(p=>p.id===n)?.name||name||'…'
     const ready=c.bot||c.black!=null
     const mine=(c.turn==='w'?c.white:c.black)===id
-    el('chessPlayers').textContent=c.white==null?'Vaba laud':player(c.white)+'  ·  '+(c.bot?'Arvuti':player(c.black))
-    status.textContent=c.result||(promotion.length?'Vali malend':c.white==null?'Vali vastane':!ready?
+    el('chessPlayers').textContent=c.white==null?'Vaba laud':player(c.white,c.whiteName)+'  ·  '+(c.bot?'Arvuti':player(c.black,c.blackName))
+    const resume=c.resume.includes(id)
+    const free=c.white==null||c.available&&!seated
+    status.textContent=c.result||(resume?(free?'Sinu partii on pausil':'Sinu partii on salvestatud · laud on hõivatud'):c.paused?
+      (free?'Partii on pausil':'Ootad vastase naasmist'):promotion.length?'Vali malend':c.white==null?'Vali vastane':!ready?
       seated?'Ootad teist mängijat':'Istu mustade poolele':
       (c.check?'Tuli! ':'')+(mine?'Sinu käik':c.turn==='w'?'Valge käik':'Musta käik'))
     actions.replaceChildren()
     const action=(label,cmd)=>actions.append(button(label,()=>send('chess:'+cmd)))
     if(promotion.length){
       for(const m of promotion)action(glyph[m[4]]+' '+names[m[4]],m)
-    }else if(c.white==null){
+    }else if(resume){
+      if(free)action('Jätka partiid','resume')
+    }else if(free){
       action('Arvuti vastu','solo');action('Kahekesi','join')
     }else if(!ready&&!seated)action('Liitu mänguga','join')
     else if(seated&&c.result)action('Uus mäng','reset')
     else if(seated&&ready)action('Alistu','resign')
+    else if(seated)action('Tühista ootus','leaveGame')
     else if(!seated)actions.textContent='Vaatad mängu'
     grid.replaceChildren()
     for(let n=0;n<64;n++){
@@ -65,11 +72,12 @@
     stopWalking()
     if(freeMouse){freeMouse=false;mouseMode()}
     previous=''
+    send('chess:open')
     dialog.showModal()
     sync()
   }
   dialog.onclose=()=>{
-    if(state?.chess&&(state.chess.white===id||state.chess.black===id))send('chess:leave')
+    send('chess:leave')
   }
   el('chessClose').onclick=()=>dialog.close()
   function click(e){

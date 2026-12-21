@@ -2,8 +2,15 @@ const http = require('node:http')
 const fs = require('node:fs')
 const {WebSocketServer} = require('ws')
 const sessions=new Map()
-const chess=require('./chess-table')()
-const {identify,storage}=require('./worms')
+const chessFile=__dirname+'/.chess.json'
+const chess=require('./chess-table')(data=>{
+  try{
+    fs.writeFileSync(chessFile+'.tmp',JSON.stringify(data))
+    fs.renameSync(chessFile+'.tmp',chessFile)
+    remote?.changed(chessFile)
+  }catch(error){console.error('Malepartii salvestamine ebaõnnestus',error.code)}
+})
+const {identify,identity,storage}=require('./worms')
 const remote=require.main===module?require('./persistence')(__dirname):null
 const worms=storage(__dirname+'/.worms',remote?.changed)
 
@@ -772,6 +779,7 @@ function command(p,s){
 wss.on('connection',(ws,req)=>{
   const p=worms.join(req,ws,players,leave)
   if(!p)return ws.close(4000)
+  chess.bind(p,identity(req))
   const {id}=p
   const boardToken=require('node:crypto').randomUUID()
   sessions.set(boardToken,p)
@@ -1089,6 +1097,7 @@ function restoreWorld(world){
 async function start(){
   if(remote)restoreWorld(await remote.restore())
   else if(process.env.RENDER)console.warn('Upstash puudub. Renderi kohalikud salvestused võivad kaduda.')
+  if(fs.existsSync(chessFile))chess.restore(JSON.parse(fs.readFileSync(chessFile,'utf8')))
   board=openBoard()
   server.listen(process.env.PORT||3000,()=>console.log('Port',server.address().port))
   let dirty=false

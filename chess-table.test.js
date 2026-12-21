@@ -8,7 +8,7 @@ function setup(){
     const [x,y,z]=chessBoard
     players.set(id,{id,apple:-1,body:{ground:true,x:[x,y,z+(id===0?60:-60)]}})
   }
-  return {players,act:(id,a)=>game.command(players.get(id),a,100),read:(time=100)=>game.tick(players,time)}
+  return {game,players,act:(id,a)=>game.command(players.get(id),a,100),read:(time=100)=>game.tick(players,time)}
 }
 test('chess validates seating, moves, spectators and checkmate',()=>{
   const {act,read}=setup()
@@ -25,7 +25,7 @@ test('chess validates seating, moves, spectators and checkmate',()=>{
   act(1,'reset')
   assert.equal(read().moves.length,20)
 })
-test('chess computer replies and a departed player frees the table',()=>{
+test('chess computer replies and the position stays visible after disconnect',()=>{
   const {act,read,players}=setup()
   act(0,'solo');act(0,'e2e4')
   const after=read()
@@ -33,7 +33,9 @@ test('chess computer replies and a departed player frees the table',()=>{
   assert.ok(after.moves.includes(read(700).last))
   assert.equal(read().turn,'w')
   players.delete(0)
-  assert.equal(read().white,undefined)
+  assert.equal(read().paused,true)
+  assert.equal(read().available,true)
+  assert.equal(read().turn,'w')
 })
 test('chess hedge shelters the worm and only nearby grounded players can play',()=>{
   const {act,read,players}=setup()
@@ -55,4 +57,64 @@ test('chess hedge shelters the worm and only nearby grounded players can play',(
   assert.equal(h.target,null)
   assert.ok(Math.hypot(h.x-chessBoard[0],h.z-chessBoard[2])>hedge.radius+hedge.halfWidth)
   server.players.clear()
+})
+
+test('closing the board pauses even a pending computer reply',()=>{
+  const {act,read}=setup()
+  act(0,'solo');act(0,'e2e4');act(0,'leave')
+  const paused=read(900)
+  assert.equal(paused.last,'e2e4')
+  assert.equal(paused.paused,true)
+  act(0,'open')
+  assert.ok(paused.moves.includes(read(1000).last))
+})
+test('walking away pauses both seats and a reused connection slot cannot move',()=>{
+  const {game,players,act,read}=setup()
+  const p=players.get(0)
+  game.bind(p,'original')
+  act(0,'join');act(1,'join');act(0,'e2e4')
+  p.body.x[0]+=200
+  assert.ok(read().paused)
+  act(1,'e7e5')
+  assert.equal(read().last,'e2e4')
+  p.body.x[0]-=200
+  players.set(0,{...p})
+  act(0,'open')
+  assert.equal(read().white,-1)
+  const returning={...p,id:4}
+  players.set(4,returning)
+  game.bind(returning,'original')
+  act(4,'open')
+  assert.equal(read().white,4)
+  act(1,'e7e5')
+  act(0,'g1f3')
+  assert.equal(read().last,'e7e5')
+  act(4,'g1f3')
+  assert.equal(read().last,'g1f3')
+})
+test('another game can use an empty table without losing saved games across restart',()=>{
+  let saved
+  const {players}=setup()
+  let game=table(data=>{saved=JSON.stringify(data)})
+  const act=(id,cmd)=>game.command(players.get(id),cmd,100)
+  const read=()=>game.tick(players,100)
+  for(const p of players.values())game.bind(p,'private-key-'+p.id)
+  act(0,'join');act(1,'join')
+  act(0,'e2e4');act(1,'a7a6');act(0,'e4e5');act(1,'d7d5')
+  const before=read()
+  act(0,'leave');act(1,'leave')
+  act(2,'solo');act(2,'d2d4')
+  assert.equal(read().last,'d2d4')
+  assert.ok(!saved.includes('private-key-'))
+  game=table()
+  game.restore(JSON.parse(saved))
+  for(const p of players.values())game.bind(p,'private-key-'+p.id)
+  assert.deepEqual(read().resume,[0,1])
+  act(0,'resume');act(1,'open')
+  const restored=read()
+  assert.equal(restored.pieces,before.pieces)
+  assert.equal(restored.turn,before.turn)
+  assert.ok(restored.moves.includes('e5d6'))
+  assert.deepEqual(restored.resume,[2])
+  assert.ok(!JSON.stringify(restored).includes(JSON.parse(saved).current.white.key))
 })

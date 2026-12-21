@@ -4,3 +4,5 @@ messages.json.tmp
 messages.json.ink*
 
 .worms/
+.chess.json
+.chess.json.tmp

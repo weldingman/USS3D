@@ -69,4 +69,4 @@ function storage(dir,changed=()=>{}){
   }
   return {join,flush(){for(const slot of active.values())save(slot)}}
 }
-module.exports={identify,storage}
+module.exports={identify,identity,storage}

@@ -2,7 +2,7 @@ const fs=require('node:fs')
 const path=require('node:path')
 
 const key='uss3d:save:v1'
-const allowed=/^(?:messages\.json(?:\.ink-?1)?|\.worms\/[0-9a-f-]{36}\.json)$/
+const allowed=/^(?:\.chess\.json|messages\.json(?:\.ink-?1)?|\.worms\/[0-9a-f-]{36}\.json)$/
 
 function persistence(dir,env=process.env,request=fetch){
   const url=env.UPSTASH_REDIS_REST_URL,token=env.UPSTASH_REDIS_REST_TOKEN
@@ -38,7 +38,7 @@ function persistence(dir,env=process.env,request=fetch){
     }
     // Seed a new database from existing local saves, never overwrite remote ones.
     if(!records.size){
-      const files=['messages.json','messages.json.ink1','messages.json.ink-1']
+      const files=['.chess.json','messages.json','messages.json.ink1','messages.json.ink-1']
       if(fs.existsSync(dir+'/.worms'))for(const name of fs.readdirSync(dir+'/.worms'))files.push('.worms/'+name)
       for(const name of files)if(allowed.test(name)&&fs.existsSync(dir+'/'+name))changed(dir+'/'+name)
       await flush()
