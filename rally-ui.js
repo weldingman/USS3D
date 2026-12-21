@@ -6,10 +6,17 @@
   ctx.scale(1.5,1.5)
   const {path,point,angle,size,laps}=Rally
   const garage=el('garage'),boost=el('boost')
-  const sliders=['turn','top','accel','grip']
+  const sliders=['turn','top','accel','frontGrip','rearGrip']
   const preview=el('bodyPreview').getContext('2d')
   let practice=null,driver=null,trial=null
-  let best=null
+  let best=null,ghost=null
+  try{
+    const replay=JSON.parse(localStorage.getItem('rallyGhost'))
+    const frames=replay?.frames
+    if(Array.isArray(frames)&&frames.length>=2&&frames[0]?.[0]===0&&
+       frames.every((f,i)=>Array.isArray(f)&&f.length===4&&f.every(Number.isFinite)&&(!i||f[0]>frames[i-1][0]))&&
+       frames[frames.length-1][0]===replay.ms)ghost=replay
+  }catch{}
   try{
     const record=JSON.parse(localStorage.getItem('rallyBestLap'))
     if(Number.isFinite(record?.ms)&&record.ms>0&&record.setup)best={ms:record.ms,setup:Rally.tuning(record.setup)}
@@ -19,6 +26,12 @@
       best={ms:lap.previous,setup:lap.setup}
       try{localStorage.setItem('rallyBestLap',JSON.stringify(best))}catch{}
     }
+    // Older records have settings and a time but no recorded line.
+    if(lap.previous&&(!ghost||lap.previous<ghost.ms)){
+      ghost={ms:lap.previous,body:lap.setup.body,frames:lap.frames}
+      try{localStorage.setItem('rallyGhost',JSON.stringify(ghost))}catch{}
+    }
+    el('ghostTime').textContent=ghost?' · Kummitus '+time(ghost.ms):' · Kummitus pärast esimest ringi'
     el('lastLap').textContent='Eelmine '+(lap.previous?time(lap.previous):'—')
     el('bestLap').textContent='Rekord '+(best?time(best.ms):'—')
     el('loadBest').hidden=!best
@@ -76,7 +89,7 @@
     try{localStorage.setItem('rallySetup',JSON.stringify(setup))}catch{}
   }
   function tune(){
-    control('tune:'+[setup.turn,setup.top,setup.accel,setup.drive,setup.grip,setup.body,setup.paint].join(','))
+    control('tune:'+[setup.turn,setup.top,setup.accel,setup.drive,setup.frontGrip,setup.body,setup.paint,setup.rearGrip].join(','))
   }
   setup.paint??='#38e9ab'
   for(const key of [...sliders,'drive','body','paint']){
@@ -237,6 +250,16 @@
     }
     const race=trial||state.rally,now=practice?performance.now():state.now+performance.now()-received
     ctx.drawImage(road,0,0,1000,600)
+    if(practice&&ghost){
+      const pos=Rally.ghostPose(ghost.frames,now-race.lap.start)
+      if(pos){
+        ctx.save()
+        ctx.globalAlpha=.6
+        ctx.shadowColor='#65faff';ctx.shadowBlur=9
+        car(ctx,pos.x,pos.y,pos.a,'#80faff',false,ghost.body)
+        ctx.restore()
+      }
+    }
     const t=Math.min(1,(performance.now()-received)/90)
     for(const c of race.cars){
       const old=(!practice&&previous?.start===race.start&&previous.cars.find(p=>p.id===c.id))||c

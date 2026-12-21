@@ -139,12 +139,13 @@ button{min-height:38px}#hint{margin:6px 0;font-size:12px}section{height:auto;min
 <label>Roolitundlikkus <output id="turnValue"></output><input type="range" min="75" max="125" step="5" id="turn"></label>
 <label>Tippkiirus <output id="topValue"></output><input type="range" min="75" max="125" step="5" id="top"></label>
 <label>Kiirendus <output id="accelValue"></output><input type="range" min="75" max="125" step="5" id="accel"></label>
-<label>Rehvide pidamine <output id="gripValue"></output><input type="range" min="75" max="125" step="5" id="grip"></label>
+<label>Esirehvide pidamine <output id="frontGripValue"></output><input type="range" min="50" max="125" step="5" id="frontGrip"></label>
+<label>Tagarehvide pidamine <output id="rearGripValue"></output><input type="range" min="50" max="125" step="5" id="rearGrip"></label>
 <label>Vedu<select id="drive"><option value="rwd">Tagavedu</option><option value="fwd">Esivedu</option><option value="awd">4×4</option></select></label>
 <div id="garageInfo"></div>
 </div>
 </div>
-<div id="lapTimes"><span id="lastLap"></span> · <strong id="bestLap"></strong> <button id="loadBest" hidden>Kasuta rekordi seadeid</button></div>
+<div id="lapTimes"><span id="lastLap"></span> · <strong id="bestLap"></strong> <span id="ghostTime" style="color:#76eaff"></span> <button id="loadBest" hidden>Kasuta rekordi seadeid</button></div>
 <div id="raceRank"></div>
 <button id="boost" hidden>⚡ BOOST</button>
 <div id="raceActions"></div>

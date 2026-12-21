@@ -14,11 +14,15 @@ const Rally=(()=>{
   const angle=i=>Math.atan2(point(i+1)[1]-point(i-1)[1],point(i+1)[0]-point(i-1)[0])
   // Both bends turn left. Positive offsets lie outside the centreline.
   const chargeZones=[[40,60],[200,220]],chargeEdge=9,boostMs=1500
-  const defaults={turn:100,top:100,accel:100,drive:'awd',grip:100,body:'rally',paint:null}
+  const defaults={turn:100,top:100,accel:100,drive:'awd',frontGrip:100,rearGrip:100,body:'rally',paint:null}
   function tuning(value){
     const settings={...defaults}
-    for(const k of ['turn','top','accel','grip']){
+    for(const k of ['turn','top','accel']){
       if(Number.isInteger(value?.[k]))settings[k]=Math.max(75,Math.min(125,value[k]))
+    }
+    for(const k of ['frontGrip','rearGrip']){
+      const grip=value?.[k]??value?.grip
+      if(Number.isInteger(grip))settings[k]=Math.max(50,Math.min(125,grip))
     }
     if(['awd','fwd','rwd'].includes(value?.drive))settings.drive=value.drive
     if(['rally','coupe','pickup','formula'].includes(value?.body))settings.body=value.body
@@ -40,18 +44,18 @@ const Rally=(()=>{
     }
     const boost=now<car.boostUntil
     const {turn,top,accel,drive}=car.setup
-    const grip=car.setup.grip/100
+    const front=car.setup.frontGrip/100,rear=car.setup.rearGrip/100
     const pace=Math.min(1,Math.abs(car.speed)/220)
     const load=pace*Math.max(0,gas)
     // Front drive pushes wide under power. Rear drive allows a controlled slide.
     const response=drive==='fwd'?1-.24*load:drive==='rwd'?1+.19*load:1
-    const yaw=steer*3.45*turn/100*response*(1+(grip-1)*pace)*Math.min(1,.25+Math.abs(car.speed)/85)
+    const yaw=steer*3.45*turn/100*response*(1+(front-1)*pace)*Math.min(1,.25+Math.abs(car.speed)/85)
     car.a+=yaw*dt*(car.speed<0?-1:1)
-    const slide=-steer*((drive==='rwd' ? .33*load/grip : 0)+Math.max(0,1-grip)*pace*1.6)
-    car.slip+=(slide-car.slip)*Math.min(1,dt*7*grip)
+    const slide=-steer*((drive==='rwd' ? .33*load/rear : 0)+Math.max(0,1-rear)*pace*1.6)
+    car.slip+=(slide-car.slip)*Math.min(1,dt*7*rear)
     const traction=drive==='awd'?1:drive==='fwd' ? .94 : .9
     const power=boost&&gas>=0?1:gas
-    const throttle=power*car.speed<0?450*grip:260*accel/100*traction
+    const throttle=power*car.speed<0?450*(.6*front+.4*rear):260*accel/100*traction
     const limit=252*top/100
     const drag=power?throttle/(limit*1.03):1.9
     car.speed+=(power*throttle+(boost&&gas>=0?235:0)-car.speed*drag)*dt
@@ -82,9 +86,24 @@ const Rally=(()=>{
       car.speed*=.91
     }
   }
+  function pose(car,ms){
+    return [ms,Math.round(car.x*10)/10,Math.round(car.y*10)/10,Math.round(car.a*1000)/1000]
+  }
+  function ghostPose(frames,ms){
+    let lo=0,hi=frames.length-1
+    if(ms<0||ms>frames[hi][0])return null
+    while(hi-lo>1){
+      const mid=(lo+hi)>>1
+      if(frames[mid][0]<=ms)lo=mid
+      else hi=mid
+    }
+    const [t,x,y,a]=frames[lo],[end,u,v,b]=frames[hi]
+    const f=(ms-t)/(end-t)
+    return {x:x+(u-x)*f,y:y+(v-y)*f,a:a+Math.atan2(Math.sin(b-a),Math.cos(b-a))*f}
+  }
   function race(near,practice=false){
     let cars=[],mode='',start=0,clock=0,ended=0
-    let lap=null
+    let lap=null,frames=[],interval=45
     const drivers=new Map(),settings=new WeakMap()
     function clear(){
       cars=[];drivers.clear();mode='';start=clock=ended=0
@@ -110,8 +129,8 @@ const Rally=(()=>{
       const car=drivers.get(p)
       if(action.startsWith('tune:')){
         if(start&&!ended&&!practice)return
-        const [turn,top,accel,drive,grip,body,paint]=action.slice(5).split(',')
-        const setup=tuning({turn:Number(turn),top:Number(top),accel:Number(accel),drive,grip:Number(grip),body,paint})
+        const [turn,top,accel,drive,front,body,paint,rear]=action.slice(5).split(',')
+        const setup=tuning({turn:Number(turn),top:Number(top),accel:Number(accel),drive,frontGrip:Number(front),rearGrip:Number(rear??front),body,paint})
         settings.set(p,setup)
         if(car&&!ended)car.setup=setup
         return
@@ -122,6 +141,7 @@ const Rally=(()=>{
           lap={number:1,start:now,previous:0,setup:null}
           start=now
           drivers.set(p,add(p.id,p.name,settings.get(p)))
+          frames=[pose(drivers.get(p),0)]
           return
         }
         if(!['time','bots','multi'].includes(action)||cars.length>=8||
@@ -158,8 +178,21 @@ const Rally=(()=>{
             if(car.finish)continue
             if(car.until<clock)car.gas=car.steer=0
             advance(car,ms/1000,clock)
-            if(lap&&car.furthest>=lap.number*size){
-              lap={number:lap.number+1,start:clock,previous:clock-lap.start,setup:car.setup}
+            if(lap){
+              const elapsed=clock-lap.start
+              if(car.furthest>=lap.number*size){
+                frames.push(pose(car,elapsed))
+                lap={number:lap.number+1,start:clock,previous:elapsed,setup:car.setup,frames}
+                frames=[pose(car,0)]
+                interval=45
+              }else if(elapsed-frames[frames.length-1][0]>=interval){
+                frames.push(pose(car,elapsed))
+                // Bound storage even when the driver parks during a long session.
+                if(frames.length>=4096){
+                  frames=frames.filter((_,i)=>i%2===0)
+                  interval*=2
+                }
+              }
             }
             if(!practice&&car.index>=size*laps){car.finish=clock-start;car.speed=0}
           }
@@ -179,6 +212,6 @@ const Rally=(()=>{
     }
     return {tick,command}
   }
-  return {path,size,angle,point,laps,race,tuning,chargeZones,chargeEdge,boostMs}
+  return {path,size,angle,point,laps,race,tuning,ghostPose,chargeZones,chargeEdge,boostMs}
 })()
 if(typeof module!=='undefined')module.exports=Rally

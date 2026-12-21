@@ -144,6 +144,10 @@ test('practice times separate laps and keeps finish-line settings when retuned',
     const {cars:[c],lap}=race.tick(players,t)
     if(lap.start!==start){
       assert.equal(lap.previous,lap.start-start)
+      assert.equal(lap.frames[0][0],0)
+      assert.ok(lap.frames.length>100)
+      assert.equal(lap.frames.at(-1)[0],lap.previous)
+      assert.ok(Math.abs(Rally.ghostPose(lap.frames,lap.previous).x-c.x)<.1)
       assert.ok(lap.previous>5000)
       if(lap.number===3){
         assert.equal(lap.setup.body,'pickup')
@@ -152,7 +156,7 @@ test('practice times separate laps and keeps finish-line settings when retuned',
       start=lap.start
       race.command(p,'tune:100,100,100,awd,100,pickup,#123abc',t)
       assert.equal(lap.setup.body,'coupe')
-      assert.equal(lap.setup.grip,110)
+      assert.equal(lap.setup.frontGrip,110)
     }
     const [x,y]=Rally.point(c.index+5)
     const error=Math.sin(Math.atan2(y-c.y,x-c.x)-c.a)
@@ -186,7 +190,7 @@ test('shared race rejects practice and locks validated custom paint and body at 
   const car=read(3100).cars[0]
   assert.equal(car.body,'pickup')
   assert.equal(car.paint,'#123abc')
-  assert.deepEqual(Rally.tuning({body:'unknown',paint:'red',grip:300}),{...Rally.tuning(),grip:125})
+  assert.deepEqual(Rally.tuning({body:'unknown',paint:'red',grip:300}),{...Rally.tuning(),frontGrip:125,rearGrip:125})
 })
 test('inside line bypasses both outer charging strips',()=>{
   const {act,read}=setup()
@@ -201,4 +205,34 @@ test('inside line bypasses both outer charging strips',()=>{
     act(0,'drive:1,'+(Math.abs(error)<.09?0:Math.sign(error)),t)
   }
   assert.fail('lap did not finish')
+})
+test('ghost replay interpolates by elapsed time and stops at the finish',()=>{
+  const frames=[[0,10,50,3],[120,30,40,-3],[400,90,20,0]]
+  const midway=Rally.ghostPose(frames,60)
+  assert.equal(midway.x,20)
+  assert.equal(midway.y,45)
+  assert.ok(Math.abs(midway.a-Math.PI)<1e-6)
+  assert.equal(Rally.ghostPose(frames,260).x,60)
+  assert.equal(Rally.ghostPose(frames,401),null)
+})
+test('grip migrates from a single slider and each axle changes handling independently',()=>{
+  const old=Rally.tuning({grip:85})
+  assert.equal(old.frontGrip,85)
+  assert.equal(old.rearGrip,85)
+  const limited=Rally.tuning({frontGrip:30,rearGrip:130,top:50})
+  assert.equal(limited.frontGrip,50)
+  assert.equal(limited.rearGrip,125)
+  assert.equal(limited.top,75)
+  function turn(front,rear){
+    const {act,read}=setup()
+    act(0,'tune:100,100,100,awd,'+front+',rally,#123456,'+rear)
+    act(0,'time')
+    act(0,'drive:1,0',3100)
+    read(3400)
+    act(0,'drive:1,1',3400)
+    return read(3650).cars[0]
+  }
+  const normal=turn(100,100)
+  assert.ok(turn(50,100).a<normal.a)
+  assert.ok(turn(100,50).y<normal.y)
 })
