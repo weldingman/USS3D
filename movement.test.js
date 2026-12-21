@@ -844,3 +844,26 @@ test('pumping a hanging tail can launch the worm to another tree and continue cl
   assert.ok(p.body.x[1]<y)
   players.clear()
 })
+
+test('the board hedge protects the worm and its trailing tail, even at the opening',()=>{
+  const {hunt}=require('./server')
+  const {noticeBoard:[x,,z],hedge}=require('./world')
+  const h=hedgehogs[0]
+  const limit=hedge.radius+hedge.halfWidth+32
+  Object.assign(h,{x,z:z-limit,angle:Math.PI/2})
+  const worm=groundPlayer(0,x,z-hedge.radius+1,[0,0,1])
+  worm.length=6
+  worm.links=[[x,290,z-limit+31]]
+  hunt(100)
+  assert.equal(h.target,null)
+  assert.equal(worm.length,6)
+  assert.equal(worm.hedgehogBite,undefined)
+  worm.links=[]
+  worm.body.x=[x,290,z+hedge.radius+50]
+  for(let i=1;i<=20;i++){
+    hunt(100+i*90)
+    assert.equal(h.target,0)
+    assert.ok(Math.hypot(h.x-x,h.z-z)>=limit-1e-6)
+  }
+  players.clear()
+})

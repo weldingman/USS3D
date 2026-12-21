@@ -18,7 +18,7 @@ const board=require('./board')(__dirname+'/messages.json',token=>sessions.get(to
   const update=JSON.stringify({boardPosts})
   for(const client of wss.clients)if(client.readyState===1)client.send(update)
 })
-const {bottomLayer,fruitRock,launchPoint,flightStep,grove,noticeBoard,anchors,core,groundY,landingTime,fruitCenter,onPeel,pickBlock,joints,attach,crawl,nodes,ends,cells,shape,key,dirs,route,points}=require('./world')
+const {bottomLayer,fruitRock,launchPoint,flightStep,grove,hedge,noticeBoard,anchors,core,groundY,landingTime,fruitCenter,onPeel,pickBlock,joints,attach,crawl,nodes,ends,cells,shape,key,dirs,route,points}=require('./world')
 const players=new Map()
 const slots=grove.length*ends.length
 const growTime=45000
@@ -833,19 +833,37 @@ function traceTail(p){
 const hedgehogs=grove.map(([x,,z],i)=>({
   x:x+260*Math.cos(i*2),z:z+260*Math.sin(i*2),angle:i*2,phase:i*2,target:null,chewUntil:0,hunger:60,hungerUpdated:null
 }))
+function sheltered([x,,z]){
+  return Math.hypot(x-noticeBoard[0],z-noticeBoard[2])<=hedge.radius
+}
+
+// Keep even the snout outside the leaves, including at the worm entrance.
+function skirtHedge(h,x,z,speed){
+  const [bx,,bz]=noticeBoard
+  const dx=h.x-bx,dz=h.z-bz
+  const limit=hedge.radius+hedge.halfWidth+32
+  if(Math.hypot(dx,dz)>=limit)return
+  const side=dx*(z-bz)-dz*(x-bx)<0?-1:1
+  const angle=Math.atan2(dz,dx)+side*Math.abs(speed)/limit
+  h.x=bx+limit*Math.cos(angle)
+  h.z=bz+limit*Math.sin(angle)
+  h.angle=angle+side*Math.PI/2
+}
+
 // The mesh's snout extends 31 units in front of the body.
 function closestFood(h,prey,now,bite){
   const reach=bite?31:0
   const x=h.x+reach*Math.cos(h.angle),z=h.z+reach*Math.sin(h.angle)
   let best=null,range=bite?7.5:415
   function consider(source,loose,point,index){
+    if(sheltered(point))return
     const d=Math.hypot(point[0]-x,point[1]-290,point[2]-z)
     if(d>=range)return
     range=d
     best={source,loose,point,index}
   }
   for(const p of prey){
-    if(p.prickUntil>now)continue
+    if(p.prickUntil>now||(p.body?.ground&&sheltered(p.body.x)))continue
     for(const [j,point] of (p.exposed||p.links||[]).entries())if(!insideLink(p,j))consider(p,false,point,j)
     if(!p.exposed)consider(p,false,p.body.x,-1)
   }
@@ -905,6 +923,7 @@ function hunt(now){
       h.z=v+63*Math.sin(angle)
       h.angle=angle+side*Math.PI/2
     }
+    skirtHedge(h,x,z,speed)
     const hit=contact||closestFood(h,prey,now,true)
     if(!hit)continue
     h.chewUntil=now+360

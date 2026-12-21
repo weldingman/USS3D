@@ -980,7 +980,10 @@ function drawFPV(){
   }
   const tags=[]
   const origin=originForTail(skin)
-  if(tree&&visible(delta3(World.noticeBoard,origin),140))drawBoard(origin,surface,eye)
+  if(tree&&visible(delta3(World.noticeBoard,origin),185)){
+    drawHedge(origin,surface,visible)
+    drawBoard(origin,surface,eye)
+  }
   if(tree)drawHedgehogs(origin,surface,p=>visible(p,46)&&camera(p)[2]<770)
   for(const piece of state.scraps||[]){
     if(piece.space===tailSpace(me)||tree&&piece.space==='orchard')drawPiece(piece,origin,surface,(p,r)=>visible(p,r)&&camera(p)[2]<950)
@@ -1226,6 +1229,36 @@ function drawBoardText(ctx,{x,y,z,side},camera,screen,near){
     line(name,-82+24*i,5.5,'#974622')
     line(message,-75+24*i,7,'#182e31')
   })
+}
+
+function drawHedge(origin,surface,visible){
+  const [x,y,z]=delta3(World.noticeBoard,origin)
+  const {radius,halfWidth,gap}=World.hedge
+  const count=40,step=(2*Math.PI-2*gap)/count
+  const point=(angle,r,h)=>[x+Math.sin(angle)*r,y-h,z-Math.cos(angle)*r]
+  function section(i){
+    const a=gap+i*step,h=51+4*Math.sin(i*4.7)+3*Math.cos(i*1.3)
+    return [[-1,-3],[-1,h-10],[-.65,h],[.65,h],[1,h-10],[1,-3]]
+      .map(([w,t])=>point(a,radius+w*halfWidth,t))
+  }
+  const greens=['#266348','#438852','#79b85b','#549a48','#21583b']
+  const leaves=['#75b957','#479958','#94c962','#39804b']
+  for(let i=0;i<count;i++){
+    const a=gap+(i+.5)*step
+    if(!visible(point(a,radius,25),40))continue
+    const left=section(i),right=section(i+1)
+    if(i===0)surface(left,'#327344')
+    if(i===count-1)surface(right,'#327344')
+    for(let j=0;j<5;j++){
+      surface([left[j],right[j],right[j+1],left[j+1]],greens[j])
+    }
+    for(const side of [-1,1])for(let k=0;k<4;k++){
+      const b=a+step*(.34*Math.sin(i*13+k*5))
+      const h=7+k*9+4*Math.sin(i*5+k),r=radius+side*(halfWidth+1)
+      surface([point(b-.038,r,h),point(b,r,h+5),point(b+.038,r,h+2),
+        point(b,r+side*2,h-3)],leaves[(i+k)%4])
+    }
+  }
 }
 
 function drawBoard(origin,surface,eye){
