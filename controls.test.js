@@ -441,3 +441,30 @@ test('FPV picks the visible chess piece, keeps selection across presence changes
   assert.equal(sent.at(-1),'chess:leave')
   players.clear()
 })
+
+test('FPV pieces have distinct profiles and every face belongs to its square from both ends',()=>{
+  const {context}=setupControls()
+  vm.runInContext(fs.readFileSync(__dirname+'/chess-ui.js','utf8'),context)
+  const {chessBoard}=require('./world')
+  const pieces='rnbqkbnr'+'p'.repeat(8)+'.'.repeat(32)+'P'.repeat(8)+'RNBQKBNR'
+  context.state={chess:{pieces,last:'',moves:[]}}
+  vm.runInContext('state=globalThis.state',context)
+  for(const side of [-1,1]){
+    const heights=new Map()
+    context.window.chessTable.draw(chessBoard,(poly,color,edge,text,square)=>{
+      if(!square)return
+      const x=(square.charCodeAt(0)-97)*8-28,z=(8-Number(square[1]))*8-28
+      for(const [u,y,v] of poly){
+        assert.ok(Math.abs(u-x)<=4&&Math.abs(v-z)<=4&&Number.isFinite(y))
+        heights.set(square,Math.max(heights.get(square)||0,-y-18))
+      }
+    },p=>[p[0],p[1],80],()=>true,[0,-85,side*70])
+    assert.equal(heights.size,64)
+    for(const rank of [1,8]){
+      const profile=['a','b','c','d','e'].map(file=>heights.get(file+rank))
+      assert.ok(profile[0]>heights.get('a2'))
+      assert.ok(profile.every((h,i)=>!i||h>profile[i-1]))
+    }
+  }
+  players.clear()
+})

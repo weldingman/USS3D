@@ -161,9 +161,116 @@
     }
     return true
   }
-  function draw(origin,surface,camera,visible){
+  // Build each turned wooden piece once, in local coordinates with Y pointing up.
+  const meshes=new Map()
+  function pieceMesh(piece,mirror,small){
+    const key=piece+(mirror?'L':'R')+(small?'s':'')
+    if(meshes.has(key))return meshes.get(key)
+    const type=piece.toLowerCase(),dark=piece===type,mesh=[]
+    const palette=dark?[[9,14,24],[109,129,155]]:[[148,92,48],[255,249,217]]
+    function add(poly,normal,paint){
+      if(mirror){
+        normal[0]*=-1
+        poly=poly.map(([x,h,z])=>[-x,h,z])
+      }
+      const [a,b,c]=normal,len=Math.hypot(a,b,c)
+      const light=Math.max(0,(-.48*a+.79*b+.38*c)/len)
+      const t=Math.min(1,.17+.73*light+.16*light**12)
+      const color=paint||'rgb('+palette[0].map((v,i)=>Math.round(v+(palette[1][i]-v)*t)).join(',')+')'
+      mesh.push({poly,normal,color})
+    }
+    function turn(profile,n=small?6:12){
+      const step=2*Math.PI/n
+      const rings=profile.map(([h,r])=>Array.from({length:n},(_,i)=>[r*Math.cos(i*step),h,r*Math.sin(i*step)]))
+      for(let j=1;j<rings.length;j++){
+        const [h,r]=profile[j],[prev,base]=profile[j-1]
+        for(let i=0;i<n;i++){
+          const k=(i+1)%n,a=(i+.5)*step
+          const poly=[rings[j-1][i],rings[j-1][k],rings[j][k]]
+          if(r)poly.push(rings[j][i])
+          add(poly,[(h-prev)*Math.cos(a),(base-r)*Math.cos(step/2),(h-prev)*Math.sin(a)])
+        }
+      }
+    }
+    function block(x,y,z,w,h,d){
+      const lo=[x-w/2,y,z-d/2],hi=[x+w/2,y+h,z+d/2]
+      for(let axis=0;axis<3;axis++)for(const sign of [-1,1]){
+        const normal=[0,0,0]
+        normal[axis]=sign
+        add([[0,0],[1,0],[1,1],[0,1]].map(([u,v])=>{
+          const p=lo.slice(),a=(axis+1)%3,b=(axis+2)%3
+          if(sign>0)p[axis]=hi[axis]
+          if(u)p[a]=hi[a]
+          if(v)p[b]=hi[b]
+          return p
+        }),normal)
+      }
+    }
+    const r={p:2.24,n:2.75,b:2.63,r:2.82,q:2.95,k:3.05}[type]
+    turn([[0,r-.16],[.27,r],[.74,r],[1.14,r-.42],[1.26,r-.78],[1.55,r-.5],[1.84,r-.83]])
+    if(type==='p'){
+      turn([[1.84,1.41],[2.65,.85],[3.25,.78],[3.47,1.34],[3.77,1.24],[3.9,.75],
+        [4.25,1.19],[4.92,1.44],[5.62,1.26],[6.15,.76],[6.36,0]])
+    }else if(type==='r'){
+      turn([[1.84,r-.83],[2.55,1.8],[5.6,1.65],[6.3,2.52],[7,2.52],[7,0]])
+      for(const x of [-1.52,0,1.52])for(const z of [-1.52,0,1.52]){
+        if(x||z)block(x,6.98,z,1.13,1.33,1.13)
+      }
+    }else if(type==='n'){
+      turn([[1.84,r-.83],[2.15,2.15],[2.52,1.95],[2.52,0]])
+      // Taper the carved neck towards the muzzle and bevel both cheeks.
+      const outline=[[-2.15,2.5],[-2.45,4.2],[-2.15,6.3],[-1.42,8.2],[-.65,8.75],
+        [-.58,10.05],[.32,9.12],[1.3,8.53],[1.47,7.88],[2.96,6.38],[2.62,5.51],
+        [1.94,5.36],[.48,6.08],[.14,5.42],[.67,4.4],[1.86,3.3],[1.93,2.5]]
+      const point=([x,h],s,inset=0)=>[x*(1-inset),h+(6-h)*inset,s*(h<4?1.38:x>1.6 ? .61 : .98)]
+      for(const s of [-1,1]){
+        add(outline.map(p=>point(p,s,.095)),[0,.12,s])
+        for(let i=0;i<outline.length;i++){
+          const p=outline[i],q=outline[(i+1)%outline.length]
+          const nx=p[1]-q[1],ny=q[0]-p[0]
+          add([point(p,s,.095),point(q,s,.095),point(q,s),point(p,s)],[nx,ny,s])
+          if(s===1)add([point(p,1),point(q,1),point(q,-1),point(p,-1)],[nx,ny,0])
+        }
+        add([[.44,7.91],[.78,8.14],[1.05,7.9],[.75,7.64]].map(([x,h])=>[x,h,s*1.04]),[0,0,s],dark?'#ecd18d':'#3e2e25')
+      }
+    }else{
+      const h={b:6.1,q:7.45,k:7.9}[type]
+      turn([[1.84,r-.83],[2.6,1.55],[4.45,1.04],[h-.68,.92],[h,1.56],
+        [h+.14,2.08],[h+.51,2.08],[h+.76,1.35],[h+.97,1.5],[h+1.12,1.1]])
+      if(type==='b'){
+        turn([[7.22,1.1],[7.75,1.68],[8.46,1.76],[9.2,1.35],[10.27,.34],[10.48,.57],[10.92,.41],[11.03,0]])
+        for(const s of [-1,1])add([[-.8,9.76,.86],[-.54,9.97,.78],[.66,8.07,1.72],[.34,8.02,1.77]]
+          .map(([u,h,v])=>[s*u,h,s*v]),[0,1,s],dark?'#0c101a':'#724423')
+      }else if(type==='q'){
+        turn([[8.57,1.1],[9.05,1.78],[10.36,2.2],[10.36,1.47],[10.96,.68],[11.4,.78],[11.9,.54],[12.1,0]])
+        for(let i=0;i<8;i++){
+          const a=i*Math.PI/4
+          block(2*Math.cos(a),10.25,2*Math.sin(a),.62,1.13,.62)
+        }
+      }else{
+        turn([[9.02,1.1],[9.79,2.06],[10.54,1.87],[11.04,.89],[11.04,0]])
+        block(0,11,0,.79,3.08,.8)
+        block(-.92,12.24,0,1.07,.75,.77)
+        block(.92,12.24,0,1.07,.75,.77)
+      }
+    }
+    meshes.set(key,mesh)
+    return mesh
+  }
+  function drawPiece3D(piece,x,y,z,eye,face,highlight){
+    const dx=eye[0]-x,dy=y-eye[1],dz=eye[2]-z
+    const mirror=piece.toLowerCase()==='n'&&x>World.chessBoard[0]
+    const small=dx*dx+dy*dy+dz*dz>170*170
+    for(const {poly,normal,color} of pieceMesh(piece,mirror,small)){
+      const [a,b,c]=poly[0]
+      if((dx-a)*normal[0]+(dy-b)*normal[1]+(dz-c)*normal[2]<=0)continue
+      face(poly.map(([u,h,v])=>[x+u,y-h,z+v]),highlight&&b<1.6?highlight:color)
+    }
+  }
+  function draw(origin,surface,camera,visible,eye){
     const [x,y,z]=delta3(World.chessBoard,origin)
     if(!visible([x,y-18,z],65)||camera([x,y,z])[2]>550)return
+    const detailed=camera([x,y,z])[2]<240
     let sq=''
     function face(poly,color){
       surface(poly,color,undefined,undefined,sq)
@@ -192,20 +299,21 @@
       const legal=selected&&c.moves.some(m=>m.startsWith(selected+sq))
       const highlight=selected===sq?'#ffad32':legal?'#43ffb6':null
       face(square(u,v,18,4),highlight||(c.last.includes(sq)?'#b9cb59':(row+col)%2?'#386654':'#ffdfaa'))
-      const p=c.pieces[i],type=p.toLowerCase()
+      const p=c.pieces[i]
       if(p==='.')continue
-      const shades=p===type?['#172137','#364463','#596380']:['#c19767','#f6dfad','#fff9de']
-      const h={p:6,n:9,b:10,r:8,q:11,k:13}[type]
-      let base=square(u,v,18,2.8)
-      for(const [height,r] of [[1.5,2.6],[h*.62,1.15],[h*.79,type==='r'?2.9:2.1],[h,type==='b' ? 0.3 : type==='n'?1.6:2]]){
-        const top=square(u+(type==='n'&&height===h?1.5:0),v,18+height,r)
-        for(let j=0;j<4;j++){
-          const k=(j+1)%4
-          face([base[j],base[k],top[k],top[j]],shades[j%2])
-        }
-        base=top
+      if(!visible([x+u,y-24,z+v],9))continue
+      const pawn=p.toLowerCase()==='p'
+      if(!detailed){
+        const color=p===p.toLowerCase()?'#233249':'#ffedcb'
+        const base=square(u,v,18,2.4),top=square(u,v,pawn?24:28,1.6)
+        for(let j=0;j<4;j++)face([base[j],base[(j+1)%4],top[(j+1)%4],top[j]],color)
+        face(top,color)
+        continue
       }
-      face(base,highlight||shades[2])
+      const radius=pawn?2.77:3.38
+      face(Array.from({length:12},(_,k)=>[x+u+radius*Math.cos(k*Math.PI/6),y-18.09,
+        z+v+radius*Math.sin(k*Math.PI/6)]),(row+col)%2?'#203f38':'#b99061')
+      drawPiece3D(p,x+u,y-18,z+v,eye,face,highlight)
     }
   }
   window.chessTable={draw,sync,enter,click,close,hint,capture(item){faces.push(item)},clear(){faces=[]},get playing(){return playing},get open(){return dialog.open}}

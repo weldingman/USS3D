@@ -1210,7 +1210,7 @@ function drawFPV(){
   if(window.chessTable?.playing&&World.nearChess(me)){
     eye=add3(base,[0,-85,0])
     const [x,,z]=delta3(base,World.chessBoard)
-    lens=Math.min(width,height)*Math.hypot(x,z,67)/133
+    lens=Math.min(width,height)*Math.hypot(x,z,67)/116
   }
   if(editing){
     const [x,y,z]=World.noticeBoard
@@ -1270,7 +1270,7 @@ function drawFPV(){
   }
   if(tree&&visible(delta3(World.chessBoard,origin),185)){
     drawHedge(origin,surface,visible,World.chessBoard)
-    window.chessTable?.draw(origin,surface,camera,visible)
+    window.chessTable?.draw(origin,surface,camera,visible,eye)
   }
   if(tree)drawHedgehogs(origin,surface,p=>visible(p,46)&&camera(p)[2]<770)
   for(const piece of state.scraps||[]){
