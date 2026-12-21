@@ -30,7 +30,7 @@
     const resume=c.resume.includes(id)
     const free=c.white==null||c.available&&!seated
     status.textContent=c.result||(resume?(free?'Sinu partii on pausil':'Sinu partii on salvestatud · laud on hõivatud'):c.paused?
-      (free?'Partii on pausil':'Ootad vastase naasmist'):promotion.length?'Vali malend':c.white==null?'Vali vastane':!ready?
+      (free?'Partii on pausil':seated?'Vastase käik · võid lauast lahkuda':'Mängija on eemal'):promotion.length?'Vali malend':c.white==null?'Vali vastane':!ready?
       seated?'Ootad teist mängijat':'Istu mustade poolele':
       (c.check?'Tuli! ':'')+(mine?'Sinu käik':c.turn==='w'?'Valge käik':'Musta käik'))
     actions.replaceChildren()

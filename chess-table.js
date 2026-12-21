@@ -116,7 +116,7 @@ function table(save=()=>{}){
       persist()
       return
     }
-    if(result||!present(white)||(!bot&&!present(black))||!seat||seat!==(game.turn()==='w'?white:black))return
+    if(result||(!bot&&!black)||!seat||!present(seat)||seat!==(game.turn()==='w'?white:black))return
     if(position.moves.includes(action))play(action,now)
   }
   function tick(players,now){
@@ -125,7 +125,9 @@ function table(save=()=>{}){
       online.set(owner(p),p)
       if(!nearChess(p))viewers.delete(p)
     }
-    const paused=!!white&&(!present(white)||!!black&&!present(black))
+    // A human turn only needs its owner. The computer waits for its opponent.
+    const active=bot||game.turn()==='w'?white:black
+    const paused=!!active&&!result&&!present(active)
     if(!paused&&replyAt&&now>=replyAt){
       const value={p:1,n:3,b:3,r:5,q:9,k:0}
       const choices=game.moves({verbose:true}).map(m=>{
