@@ -37,6 +37,10 @@ function connect(){
   ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host)
   ws.onmessage=e=>{
     const data=JSON.parse(e.data)
+    if(data.boardPosts){
+      boardPosts=data.boardPosts
+      if(!('id' in data))return
+    }
     if('id' in data){
       id=data.id
       boardToken=data.boardToken
@@ -512,7 +516,6 @@ function orchard(){
     const l=.65+.26*nz-.3*ny-.15*nx+.04*part.wood
     face(poly,'rgb('+[185,101,54].map(v=>Math.round(v*l)).join(',')+')')
   }
-  if(me.tree===0)drawBoard(grove[0],(poly,color)=>face(poly.map(project),color))
   drawHedgehogs(grove[me.tree],(poly,color)=>face(poly.map(project),color),p=>Math.hypot(...p)<565)
   const offsets=corners.map(v=>project(v.map(x=>x*5)))
   const visible=dirs.map((d,i)=>({i,n:project(d)})).filter(f=>f.n[2]>.0001)
@@ -947,7 +950,7 @@ function drawFPV(){
   }
   const screen=p=>[lens*p[0]/p[2],lens*p[1]/p[2]]
   const queue=[]
-  function surface(poly,paint,edge){
+  function surface(poly,paint,edge,lettering){
     const points=poly.map(camera),cut=[]
     for(let i=0;i<points.length;i++){
       const a=points[i],b=points[(i+1)%points.length]
@@ -955,7 +958,7 @@ function drawFPV(){
       if((a[2]>=near)!==(b[2]>=near))cut.push(mix3(a,b,(near-a[2])/(b[2]-a[2])))
     }
     if(cut.length<3)return
-    queue.push({paint,edge,z:cut.reduce((s,p)=>s+p[2],0)/cut.length,poly:cut.map(screen)})
+    queue.push({paint,edge,lettering,z:cut.reduce((s,p)=>s+p[2],0)/cut.length,poly:cut.map(screen)})
   }
   function fruit(i,center,size,chunk=null,growth=null){
     const gone=growth!=null?new Set():chunk?chunkGone(chunk):new Set(state.gone[i])
@@ -977,7 +980,7 @@ function drawFPV(){
   }
   const tags=[]
   const origin=originForTail(skin)
-  if(tree&&visible(delta3(World.noticeBoard,origin),140))drawBoard(origin,surface)
+  if(tree&&visible(delta3(World.noticeBoard,origin),140))drawBoard(origin,surface,eye)
   if(tree)drawHedgehogs(origin,surface,p=>visible(p,46)&&camera(p)[2]<770)
   for(const piece of state.scraps||[]){
     if(piece.space===tailSpace(me)||tree&&piece.space==='orchard')drawPiece(piece,origin,surface,(p,r)=>visible(p,r)&&camera(p)[2]<950)
@@ -1080,6 +1083,12 @@ function drawFPV(){
     ctx.strokeStyle=item.edge||item.paint
     ctx.lineWidth=tree?.7:4
     ctx.stroke()
+    if(item.lettering){
+      ctx.save()
+      ctx.clip()
+      drawBoardText(ctx,item.lettering,camera,screen,near)
+      ctx.restore()
+    }
   }
   ctx.restore()
   if(tree)drawHunger(ctx,origin,p=>{
@@ -1181,7 +1190,45 @@ function drawHunger(ctx,origin,project,zoom=1){
     ctx.restore()
   }
 }
-function drawBoard(origin,surface){
+let boardPosts=[]
+function drawBoardText(ctx,{x,y,z,side},camera,screen,near){
+  // Project each glyph's local axes so the lines follow the board in perspective.
+  const at=(u,v)=>camera([x+side*u,y+v,z])
+  if(at(0,0)[2]>540)return
+  ctx.font='bold 32px Arial'
+  ctx.textBaseline='top'
+  const direction=screen(at(1,0))[0]>screen(at(0,0))[0]?1:-1
+  function line(text,top,size,color){
+    let u=-42
+    ctx.fillStyle=color
+    const chars=Array.from(text)
+    for(let i=0;i<chars.length;i++){
+      const end=u+ctx.measureText(chars[i]).width*size/32
+      const truncate=end>37&&i<chars.length-1
+      const p=at(direction*u,top)
+      if(p[2]>near+1){
+        const [a,b]=screen(p),[c,d]=screen(at(direction*(u+1),top)),[e,f]=screen(at(direction*u,top+1))
+        ctx.save()
+        ctx.transform(c-a,d-b,e-a,f-b,a,b)
+        ctx.scale(size/32,size/32)
+        ctx.fillText(truncate?'…':chars[i],0,0)
+        ctx.restore()
+      }
+      if(truncate)break
+      u=end
+    }
+  }
+  if(!boardPosts.length){
+    line('TEATED',-73,10,'#794025')
+    line('Jäta tervitus!',-57,7,'#243534')
+  }
+  boardPosts.forEach(({name,message},i)=>{
+    line(name,-82+24*i,5.5,'#974622')
+    line(message,-75+24*i,7,'#182e31')
+  })
+}
+
+function drawBoard(origin,surface,eye){
   const [x,y,z]=delta3(World.noticeBoard,origin)
   function panel(left,top,w,h,depth,color){
     surface([[left,top],[left+w,top],[left+w,top+h],[left,top+h]]
@@ -1198,14 +1245,11 @@ function drawBoard(origin,surface){
   for(const u of [-42,34])timber(u,-94,8,98,4)
   timber(-52,-91,104,64,6)
   timber(-57,-98,114,8,9)
-  for(const side of [-1,1]){
-    panel(-47,-86,94,54,side*6.2,'#d59b56')
-    for(const [u,v,color] of [[-40,-79,'#fff0bd'],[-12,-72,'#a5ffde'],[16,-81,'#ffe381']]){
-      panel(u,v,23,31,side*6.5,color)
-      panel(u+10,v+1,4,4,side*7,'#c84030')
-      for(let j=0;j<3;j++)panel(u+4,v+10+j*5,15-j*2,2,side*7,'#846347')
-    }
-  }
+  const side=Math.sign(eye[2]-z)
+  if(Math.abs(eye[2]-z)<=6)return
+  const front=z+side*6.3
+  surface([[x-47,y-86,front],[x+47,y-86,front],[x+47,y-32,front],[x-47,y-32,front]],
+    '#fff0bd','#d59b56',{x,y,z:front,side})
 }
 
 function drawHedgehogs(origin,surface,visible){
@@ -1293,10 +1337,6 @@ function orchardMap(axes,large=false){
       text('Nälg '+Math.round(h.hunger)+'%',u,v-9)
     }
   }
-  const [bx,by]=mapPoint(World.noticeBoard)
-  stroke('#432709');strokeWeight(1);fill('#ffda72')
-  rect(bx-5,by-3,10,6,1)
-  if(large){noStroke();textSize(7);text('Teated',bx+19,by)}
   const [x,y]=mapPoint(me.body.x)
   translate(x,y)
   rotate(atan2(axes[2][2],axes[2][0]))

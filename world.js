@@ -6,7 +6,7 @@ const World=(()=>{
     nodes.push([side*w*.48,y-18,z,tier],[side*w,y-61,z*2,nodes.length])
   }
   const grove=[[0,0,0],[0,0,850],[810,0,415]]
-  const noticeBoard=[115,290,210]
+  const noticeBoard=[270,290,1275]
   function nearBoard(p){
     if(!p?.body?.ground||p.apple>=0||p.flight||p.falling)return false
     const [x,y,z]=p.body.x

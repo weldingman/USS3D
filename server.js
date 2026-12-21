@@ -2,7 +2,7 @@ const http = require('node:http')
 const fs = require('node:fs')
 const {WebSocketServer} = require('ws')
 const sessions=new Map()
-const board=require('./board')(__dirname+'/messages.json',token=>sessions.get(token))
+
 const routes = new Map([['/world.js','world.js'],['/','index.html'],['/game.js','game.js'],['/p5.js','node_modules/p5/lib/p5.min.js']])
 const server = http.createServer((req,res)=>{
   if(req.url==="/messages")return board(req,res)
@@ -12,6 +12,12 @@ const server = http.createServer((req,res)=>{
   fs.createReadStream(__dirname+'/'+path).pipe(res)
 })
 const wss = new WebSocketServer({server,maxPayload:256})
+let boardPosts
+const board=require('./board')(__dirname+'/messages.json',token=>sessions.get(token),posts=>{
+  boardPosts=posts
+  const update=JSON.stringify({boardPosts})
+  for(const client of wss.clients)if(client.readyState===1)client.send(update)
+})
 const {bottomLayer,fruitRock,launchPoint,flightStep,grove,noticeBoard,anchors,core,groundY,landingTime,fruitCenter,onPeel,pickBlock,joints,attach,crawl,nodes,ends,cells,shape,key,dirs,route,points}=require('./world')
 const players=new Map()
 const slots=grove.length*ends.length
@@ -757,7 +763,7 @@ wss.on('connection',ws=>{
   const boardToken=require('node:crypto').randomUUID()
   sessions.set(boardToken,p)
   ws.on('close',()=>sessions.delete(boardToken))
-  ws.send(JSON.stringify({id,boardToken}))
+  ws.send(JSON.stringify({id,boardToken,boardPosts}))
   ws.on('close',()=>players.delete(id))
   ws.on('message',data=>command(p,data.toString()))
 })

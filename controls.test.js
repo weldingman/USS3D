@@ -272,3 +272,22 @@ test('inside and outside views join the exposed tail at the same apple opening',
   assert.ok(faces.flat(2).every(Number.isFinite))
   players.clear()
 })
+
+test('board lettering reads left to right from either side and clips long posts',()=>{
+  const {context}=setupControls()
+  for(const side of [-1,1]){
+    const glyphs=[]
+    context.side=side
+    context.ctx={
+      save(){},restore(){},scale(){},measureText(){return {width:16}},
+      transform(a,b,c,d,x,y){this.x=x;assert.ok(a>0&&d>0)},
+      fillText(char){glyphs.push([char,this.x])}
+    }
+    vm.runInContext(`
+      boardPosts=[{name:'Õun',message:'Tere!'} ,{name:'Uss',message:'x'.repeat(240)}]
+      drawBoardText(ctx,{x:0,y:0,z:0,side},([x,y])=>[side*x,y,80],([x,y])=>[x,y],3)
+    `,context)
+    assert.match(glyphs.map(g=>g[0]).join(''),/^ÕunTere!Ussx+…$/)
+    assert.ok(glyphs[0][1]<glyphs[1][1])
+  }
+})

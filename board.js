@@ -1,10 +1,11 @@
 const fs=require('node:fs')
 
 const {nearBoard}=require('./world')
-module.exports=function board(file,lookup){
+module.exports=function board(file,lookup,onChange=()=>{}){
   let posts=[]
   try{posts=JSON.parse(fs.readFileSync(file,'utf8'))}
   catch(error){if(error.code!=='ENOENT')throw error}
+  onChange(posts.slice(0,2))
   const recent=new Map()
   return async function handle(req,res){
     res.setHeader('Cache-Control','no-store')
@@ -43,6 +44,7 @@ module.exports=function board(file,lookup){
     }
     recent.set(ip,time)
     posts=next
+    onChange(posts.slice(0,2))
     reply()
   }
 }

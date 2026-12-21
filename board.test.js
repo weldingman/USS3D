@@ -9,7 +9,8 @@ test('board validates, throttles and retains the latest 50 posts after restart',
   const file=dir+'/messages.json'
   const player={name:'Uss 1',apple:-1,body:{ground:true,x:[0,290,0]}}
   const lookup=token=>token==='valid'?player:null
-  let handle=board(file,lookup)
+  let preview
+  let handle=board(file,lookup,posts=>{preview=posts})
   async function request(message,ip='guest',token='valid'){
     const req=require('node:stream').Readable.from([JSON.stringify({message,token})])
     Object.assign(req,{method:message===undefined?'GET':'POST',headers:{'content-type':'application/json'},socket:{remoteAddress:ip}})
@@ -28,7 +29,9 @@ test('board validates, throttles and retains the latest 50 posts after restart',
   assert.equal((await request(' Tere! '))[0].message,'Tere!')
   assert.equal(await request('Veel'),429)
   for(let i=0;i<50;i++)await request(String(i),String(i))
-  handle=board(file,lookup)
+  assert.deepEqual(preview.map(p=>p.message),['49','48'])
+  handle=board(file,lookup,posts=>{preview=posts})
+  assert.deepEqual(preview.map(p=>p.message),['49','48'])
   const posts=await request()
   assert.equal(posts[0].name,player.name)
   assert.equal(posts.length,50)
