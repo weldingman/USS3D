@@ -76,3 +76,31 @@ test('ink is side-specific, partially erasable and persistent',async t=>{
   assert.equal(await draw([[30,90]],true),403)
   assert.ok(marked(30))
 })
+
+test('eraser removes only selected posts on the nearby side and persists the change',async t=>{
+  const dir=fs.mkdtempSync(require('node:os').tmpdir()+'/uss-erase-')
+  t.after(()=>fs.rmSync(dir,{recursive:true}))
+  const file=dir+'/messages.json'
+  fs.writeFileSync(file,JSON.stringify([{message:'old'},{message:'next',side:-1},{message:'back',side:1}]))
+  const player={apple:-1,body:{ground:true,x:require('./world').noticeBoard.slice()}}
+  let posts
+  const open=()=>board(file,()=>player,list=>{posts=list})
+  const handle=open()
+  const remove=[posts[0].id,posts[2].id]
+  async function erase(erase=true){
+    const req=require('node:stream').Readable.from([JSON.stringify({side:-1,erase,points:[[42,50]],remove})])
+    Object.assign(req,{method:'POST',headers:{'content-type':'application/json'},socket:{}})
+    const res={setHeader(){},writeHead(status){this.status=status;return this},end(){}}
+    await handle(req,res)
+    return res.status
+  }
+  player.body.x[2]-=150
+  assert.equal(await erase(),403)
+  player.body.x[2]+=100
+  assert.equal(await erase(false),400)
+  assert.equal(posts.length,3)
+  assert.equal(await erase(),204)
+  assert.deepEqual(posts.map(p=>p.message),['next','back'])
+  open()
+  assert.deepEqual(posts.map(p=>p.message),['next','back'])
+})

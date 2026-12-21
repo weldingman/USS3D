@@ -37,6 +37,7 @@ function showPosts(posts){
   list.replaceChildren()
   posts.filter(p=>p.side===editing).map((post,i)=>({post,i})).reverse().forEach(({post,i})=>{
     const row=document.createElement('article'),author=document.createElement('b')
+    row.dataset.postId=post.id
     author.textContent=post.name
     row.title=post.name+' · '+new Date(post.time).toLocaleString('et-EE')+' · '+post.message
     positionText(row,post.u==null?{u:.04,v:i%2?.9:.08}:post)
@@ -110,6 +111,7 @@ function choosePen(erase){
   erasing=erase
   for(const id of ['pen','eraser'])el(id).setAttribute('aria-pressed',String((id==='eraser')===erase))
   paper.style.cursor=erase?'cell':'crosshair'
+  feedback.textContent=erase?'Kustutab jooni ja terveid sõnumeid':'Lohista või klõpsa · Esc sulgeb'
   note.hidden=true
   paper.focus()
 }
@@ -172,12 +174,36 @@ function inkPoint(e){
   return [constrain(Math.round((e.clientX-r.left)*470/r.width),0,469),
     constrain(Math.round((e.clientY-r.top)*270/r.height),0,269)]
 }
+// Use rendered bounds so text size, alignment and long messages match the editor.
+function touchedPosts(points){
+  const r=paper.getBoundingClientRect()
+  const hits=[]
+  for(const row of el('posts').children){
+    const box=row.getBoundingClientRect()
+    const left=(box.left-r.left)*470/r.width,right=(box.right-r.left)*470/r.width
+    const top=(box.top-r.top)*270/r.height,bottom=(box.bottom-r.top)*270/r.height
+    let [a,b]=points[0]
+    const touched=points.some(([x,y])=>{
+      const steps=Math.max(1,Math.ceil(Math.hypot(x-a,y-b)/4))
+      for(let i=1;i<=steps;i++){
+        const u=a+(x-a)*i/steps,v=b+(y-b)*i/steps
+        const dx=Math.max(left-u,0,u-right),dy=Math.max(top-v,0,v-bottom)
+        if(dx*dx+dy*dy<=100)return true
+      }
+      a=x;b=y
+      return false
+    })
+    if(touched)hits.push(row.dataset.postId)
+  }
+  return hits
+}
 function finishStroke(){
   if(!stroke)return
   const {drawing,points,erase,side}=stroke
   stroke=null
   if(drawing){
-    pending.push({points,erase,side,token:boardToken})
+    const remove=erase?touchedPosts(points):[]
+    pending.push({points,erase,side,remove,token:boardToken})
     saveInk()
   }else{
     spot={u:points[0][0]/470,v:points[0][1]/270}

@@ -13,7 +13,7 @@ function setupControls(){
   let pulse,period
   const context=vm.createContext({
     World:require('./world'),window:{addEventListener:listen},
-    document:{createElement:()=>({style:{}}),getElementById:()=>({replaceChildren(){},style:{},classList:{add(){}}}),addEventListener:listen},
+    document:{createElement:()=>({style:{}}),getElementById:()=>({children:[],replaceChildren(){},style:{},classList:{add(){}}}),addEventListener:listen},
     performance,HALF_PI:Math.PI/2,constrain:(v,a,b)=>Math.max(a,Math.min(v,b)),
     location:{protocol:'http:',host:'localhost'},
     WebSocket:class{readyState=1;send(s){command(p,s)}},
@@ -373,6 +373,12 @@ test('board drag draws and right drag erases without opening text input',async()
     editing=-1
     paper.focus=paper.setPointerCapture=()=>{}
     paper.getBoundingClientRect=()=>({left:10,top:10,width:940,height:540})
+    const rows=[60,150].map(x=>({
+      dataset:{postId:String(x)},
+      getBoundingClientRect:()=>({left:10+x*2,right:20+x*2,top:100,bottom:120})
+    }))
+    const get=document.getElementById
+    document.getElementById=id=>id==='posts'?{children:rows}:get(id)
     for(const button of [0,2]){
       const e={button,pointerId:1,clientX:110,clientY:110,stopPropagation(){},preventDefault(){}}
       paper.onpointerdown(e)
@@ -383,6 +389,7 @@ test('board drag draws and right drag erases without opening text input',async()
     }
   })()`,context)
   assert.deepEqual(requests.map(r=>r.erase),[false,true])
+  assert.deepEqual(requests.map(r=>r.remove),[[],['60']])
   assert.deepEqual(requests[0].points,[[50,50],[100,50]])
   players.clear()
 })

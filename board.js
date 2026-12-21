@@ -1,4 +1,5 @@
 const fs=require('node:fs')
+const {randomUUID}=require('node:crypto')
 
 const {nearBoard,noticeBoard}=require('./world')
 // Shared monochrome drawing layer, bounded independently of the stroke count.
@@ -35,7 +36,16 @@ module.exports=function board(file,lookup,onChange=()=>{},onInk=()=>{}){
   try{posts=JSON.parse(fs.readFileSync(file,'utf8'))}
   catch(error){if(error.code!=='ENOENT')throw error}
   // Older messages belong to the side facing the orchard.
-  for(const post of posts)post.side??=-1
+  for(const post of posts){
+    post.side??=-1
+    post.id??=randomUUID()
+  }
+  function savePosts(next){
+    fs.writeFileSync(file+'.tmp',JSON.stringify(next))
+    fs.renameSync(file+'.tmp',file)
+    posts=next
+    publish()
+  }
   function publish(){
     onChange(posts)
   }
@@ -66,7 +76,9 @@ module.exports=function board(file,lookup,onChange=()=>{},onInk=()=>{}){
     const side=Math.sign(player.body.x[2]-noticeBoard[2])
     if(!side||data.side!==side)return res.writeHead(403).end()
     if(data.points!==undefined){
-      const {points,erase}=data
+      const {points,erase,remove=[]}=data
+      if(!Array.isArray(remove)||remove.length>50||(!erase&&remove.length)||
+        !remove.every(id=>typeof id==='string'))return res.writeHead(400).end()
       if(typeof erase!=='boolean'||!Array.isArray(points)||!points.length||points.length>2048||
         !points.every(p=>Array.isArray(p)&&p.length===2&&Number.isInteger(p[0])&&Number.isInteger(p[1])&&
           p[0]>=0&&p[0]<470&&p[1]>=0&&p[1]<270))return res.writeHead(400).end()
@@ -83,6 +95,13 @@ module.exports=function board(file,lookup,onChange=()=>{},onInk=()=>{}){
       }catch(error){console.error(error);return res.writeHead(503).end()}
       ink[side]=next
       onInk(side,next.toString('base64'))
+      if(remove.length){
+        const keep=posts.filter(p=>p.side!==side||!remove.includes(p.id))
+        if(keep.length!==posts.length){
+          try{savePosts(keep)}
+          catch(error){console.error(error);return res.writeHead(503).end()}
+        }
+      }
       return res.writeHead(204).end()
     }
     const {u,v}=data
@@ -92,17 +111,14 @@ module.exports=function board(file,lookup,onChange=()=>{},onInk=()=>{}){
     const time=Date.now()
     for(const [key,last] of recent)if(time-last>=5000)recent.delete(key)
     if(recent.has(ip))return res.writeHead(429).end()
-    const next=[{name,message,time,side,u,v},...posts.slice(0,49)]
+    const next=[{id:randomUUID(),name,message,time,side,u,v},...posts.slice(0,49)]
     try{
-      fs.writeFileSync(file+'.tmp',JSON.stringify(next))
-      fs.renameSync(file+'.tmp',file)
+      savePosts(next)
     }catch(error){
       console.error(error)
       return res.writeHead(503).end()
     }
     recent.set(ip,time)
-    posts=next
-    publish()
     reply()
   }
 }
