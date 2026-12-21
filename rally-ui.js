@@ -398,10 +398,14 @@
     const paint=ghost.paint||(best?.ms===ghost.ms&&best.setup.paint)||'#80faff'
     return [{...pose,body:ghost.body,paint}]
   }
-  function draw(origin,surface,camera,screen,near){
+  function draw(origin,surface,camera,screen,near,eye){
     const [x,y,z]=delta3(World.rallyIsland,origin)
+    // Keep the entire deck behind its cars. Stable depth ties preserve paint order
+    // for the timber, road and markings even at grazing camera angles.
+    const corners=[-54,54].flatMap(u=>[-34,34].map(v=>camera([x+u,y-15,z+v])[2]))
+    let depth=Math.max(...corners)+6
     function face(poly,paint){
-      surface(poly,paint)
+      surface(poly,paint,undefined,undefined,undefined,depth)
       if(!World.nearRally(me))return
       const vs=poly.map(camera)
       if(vs.every(v=>v[2]>near))faces.push(vs.map(screen))
@@ -411,41 +415,80 @@
       face(poly,paint)
     }
     for(const s of [-1,1]){
-      face([[x-54,y,z+s*34],[x+54,y,z+s*34],[x+54,y-15,z+s*34],[x-54,y-15,z+s*34]],'#944427')
-      face([[x+s*54,y,z-34],[x+s*54,y,z+34],[x+s*54,y-15,z+34],[x+s*54,y-15,z-34]],'#733427')
+      function apron(lo,hi,front,side){
+        if((eye[2]-z)*s>=34)face([[x-54,y-lo,z+s*34],[x+54,y-lo,z+s*34],[x+54,y-hi,z+s*34],[x-54,y-hi,z+s*34]],front)
+        if((eye[0]-x)*s>=54)face([[x+s*54,y-lo,z-34],[x+s*54,y-lo,z+34],[x+s*54,y-hi,z+34],[x+s*54,y-hi,z-34]],side)
+      }
+      apron(0,2,'#432537','#352233')
+      apron(2,12,'#995032','#75391f')
+      apron(12,13,'#673321','#53271b')
+      apron(13,15,'#edaa5b','#c47a3e')
     }
-    for(let j=-34;j<34;j+=2)tile(-54,j,15,108,2,'#d58b45')
+    if(eye[1]>=y-15)return
+    for(let j=0;j<8;j++){
+      tile(-54,-34+j*8.5,15,108,8.5,j%2?'#d9924b':'#df9b53')
+      tile(-54,-34+j*8.5,15,108,.14,'#b97137')
+    }
+    for(const side of [-1,1]){
+      tile(-54,side*33-1,15,108,2,'#884728')
+      tile(side*53-1,-34,15,2,68,'#884728')
+      for(const end of [-1,1])tile(side*53-.55,end*33-.55,15,1.1,1.1,'#ffdb85')
+    }
     function edge(i,r){
       const [u,v]=point(i),a=angle(i)
-      return [x+u/10-50-r*Math.sin(a),y-15.6,z+v/10-30+r*Math.cos(a)]
+      return [x+u/10-50-r*Math.sin(a),y-15,z+v/10-30+r*Math.cos(a)]
     }
-    for(let i=0;i<size;i+=4){
-      const zone=Rally.chargeZones.some(([from,to])=>i>=from&&i<to)
-      const r=zone?Rally.chargeEdge/10:5
-      face([edge(i,-5),edge(i,r),edge(i+4,r),edge(i+4,-5)],'#263849')
-      if(zone)face([edge(i,r),edge(i,4.2),edge(i+4,4.2),edge(i+4,r)],'#51eaff')
+    function strip(i,j,a,b,paint){
+      face([edge(i,a),edge(i,b),edge(j,b),edge(j,a)],paint)
     }
+    for(let i=0;i<size;i+=2){
+      strip(i,i+2,-5.1,5.1,i%4?'#f8eaca':'#dc4438')
+      strip(i,i+2,-4.3,4.3,'#354554')
+      if(i%6===2)strip(i,i+2,-.09,.09,'#e1d8ae')
+      if(Rally.chargeZones.some(([from,to])=>i>=from&&i<to)){
+        strip(i,i+2,Rally.chargeEdge/10,4.3,'#12bbdb')
+        if(i%4===0)strip(i,i+1,1.4,3.8,'#a2ffff')
+      }
+    }
+    for(let i=0;i<2;i++)for(let j=0;j<10;j++)
+      strip(i,i+1,(j-5)*.84,(j-4)*.84,(i+j)%2?'#fff8df':'#131e2a')
+    depth=undefined
     const models=tableCars(state.rally,performance.now())||[0,94,176].map((i,n)=>({x:point(i)[0],y:point(i)[1],a:angle(i),id:[0,-1,-2][n]}))
     for(const model of models){
       const cos=Math.cos(model.a),sin=Math.sin(model.a)
       const corner=(a,b,h)=>[x+model.x/10-50+a*cos-b*sin,y-h,z+model.y/10-30+a*sin+b*cos]
-      function block(w,d,lo,hi,paint){
-        const ring=h=>[corner(-w,-d,h),corner(w,-d,h),corner(w,d,h),corner(-w,d,h)]
+      const center=corner(0,0,0)
+      const dx=eye[0]-center[0],dz=eye[2]-center[2]
+      const along=dx*cos+dz*sin,across=dz*cos-dx*sin
+      function block(w,d,lo,hi,paint,u=0,v=0){
+        const ring=h=>[corner(u-w,v-d,h),corner(u+w,v-d,h),corner(u+w,v+d,h),corner(u-w,v+d,h)]
         const base=ring(lo),top=ring(hi)
+        const visible=[across<v-d,along>u+w,across>v+d,along<u-w]
         for(let i=0;i<4;i++){
+          if(!visible[i])continue
           const j=(i+1)%4
           face([base[i],base[j],top[j],top[i]],paint)
         }
-        face(top,paint)
+        if(eye[1]<y-hi)face(top,paint)
       }
-      const paint=model.paint||color(model.id)
-      block(3.1,model.body==='formula'?1.1:1.9,15.7,17.6,paint)
-      block(1.7,1.6,17.6,18.9,'#152c44')
-      face([corner(-1,-1.6,19),corner(1,-1.6,19),corner(1,1.6,19),corner(-1,1.6,19)],paint)
+      const paint=model.paint||color(model.id),formula=model.body==='formula'
+      depth=camera(corner(0,0,16))[2]
+      function wheels(side){
+        for(const u of [-2,2])block(.72,.42,15,16.4,'#101722',u,side*1.65)
+      }
+      const side=across>0?1:-1
+      wheels(-side)
+      block(3.1,formula?1:1.6,15.35,16.65,paint)
+      wheels(side)
+      for(const v of [-.65,.65])block(.08,.27,15.8,16.3,along>0?'#fff7b5':'#e63338',along>0?3.1:-3.1,v)
+      block(formula?.9:1.55,formula?.72:1.3,16.65,17.55,'#152c44')
+      block(formula?.5:1,formula?.55:1.24,17.55,17.8,paint)
+      depth=undefined
     }
     for(const s of [-1,1]){
       const u=x+s*42
-      face([[u-1,y-15,z],[u+1,y-15,z],[u+1,y-83,z],[u-1,y-83,z]],'#cf9955')
+      for(let h=15;h<83;h+=4)
+        face([[u-.6,y-h,z],[u+.6,y-h,z],[u+.6,y-h-4,z],[u-.6,y-h-4,z]],'#cf9955')
       for(let j=0;j<4;j++)for(let k=0;k<6;k++){
         const a=u-s*k*4,b=y-83+j*4
         face([[a,b,z],[a-s*4,b,z],[a-s*4,b+4,z],[a,b+4,z]],(j+k)%2?'#fff5dc':'#192536')

@@ -1238,7 +1238,7 @@ function drawFPV(){
   }
   const screen=p=>[lens*p[0]/p[2],lens*p[1]/p[2]]
   const queue=[]
-  function surface(poly,paint,edge,lettering,chessSquare){
+  function surface(poly,paint,edge,lettering,chessSquare,depth){
     const points=poly.map(camera),cut=[]
     for(let i=0;i<points.length;i++){
       const a=points[i],b=points[(i+1)%points.length]
@@ -1246,7 +1246,7 @@ function drawFPV(){
       if((a[2]>=near)!==(b[2]>=near))cut.push(mix3(a,b,(near-a[2])/(b[2]-a[2])))
     }
     if(cut.length<3)return
-    queue.push({paint,edge,lettering,chessSquare,z:cut.reduce((s,p)=>s+p[2],0)/cut.length,poly:cut.map(screen)})
+    queue.push({paint,edge,lettering,chessSquare,z:depth??cut.reduce((s,p)=>s+p[2],0)/cut.length,poly:cut.map(screen)})
   }
   function fruit(i,center,size,chunk=null,growth=null){
     const gone=growth!=null?new Set():chunk?chunkGone(chunk):new Set(state.gone[i])
@@ -1274,7 +1274,7 @@ function drawFPV(){
   }
   if(tree&&visible(delta3(World.rallyIsland,origin),185)){
     drawHedge(origin,surface,visible,World.rallyIsland)
-    window.rallyUI?.draw(origin,surface,camera,screen,near)
+    window.rallyUI?.draw(origin,surface,camera,screen,near,eye)
   }
   if(tree&&visible(delta3(World.chessBoard,origin),185)){
     drawHedge(origin,surface,visible,World.chessBoard)
