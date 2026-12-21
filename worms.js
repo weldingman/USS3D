@@ -24,7 +24,7 @@ function snapshot(p){
   return saved
 }
 
-function storage(dir){
+function storage(dir,changed=()=>{}){
   const active=new Map()
   function save(slot){
     const data=JSON.stringify(snapshot(slot.player))
@@ -33,6 +33,7 @@ function storage(dir){
       fs.mkdirSync(dir,{recursive:true})
       fs.writeFileSync(slot.file+'.tmp',data)
       fs.renameSync(slot.file+'.tmp',slot.file)
+      changed(slot.file)
       slot.last=data
     }catch(error){console.error('Ussi salvestamine ebaõnnestus',error.code)}
   }

@@ -21,7 +21,7 @@ function paint(bits,points,erase){
     a=x;b=y
   }
 }
-module.exports=function board(file,lookup,onChange=()=>{},onInk=()=>{}){
+module.exports=function board(file,lookup,onChange=()=>{},onInk=()=>{},changed=()=>{}){
   const ink={}
   for(const side of [-1,1]){
     try{ink[side]=fs.readFileSync(file+'.ink'+side)}
@@ -43,6 +43,7 @@ module.exports=function board(file,lookup,onChange=()=>{},onInk=()=>{}){
   function savePosts(next){
     fs.writeFileSync(file+'.tmp',JSON.stringify(next))
     fs.renameSync(file+'.tmp',file)
+    changed(file)
     posts=next
     publish()
   }
@@ -93,6 +94,7 @@ module.exports=function board(file,lookup,onChange=()=>{},onInk=()=>{}){
         fs.writeFileSync(path+'.tmp',next)
         fs.renameSync(path+'.tmp',path)
       }catch(error){console.error(error);return res.writeHead(503).end()}
+      changed(path)
       ink[side]=next
       onInk(side,next.toString('base64'))
       if(remove.length){

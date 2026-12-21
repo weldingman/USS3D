@@ -3,7 +3,8 @@ const fs = require('node:fs')
 const {WebSocketServer} = require('ws')
 const sessions=new Map()
 const {identify,storage}=require('./worms')
-const worms=storage(__dirname+'/.worms')
+const remote=require.main===module?require('./persistence')(__dirname):null
+const worms=storage(__dirname+'/.worms',remote?.changed)
 
 const routes = new Map([['/world.js','world.js'],['/','index.html'],['/game.js','game.js'],['/p5.js','node_modules/p5/lib/p5.min.js']])
 const server = http.createServer((req,res)=>{
@@ -17,7 +18,8 @@ const server = http.createServer((req,res)=>{
 const wss = new WebSocketServer({server,maxPayload:256})
 let boardPosts
 const boardInk={}
-const board=require('./board')(__dirname+'/messages.json',token=>sessions.get(token),posts=>{
+let board
+function openBoard(){return require('./board')(__dirname+'/messages.json',token=>sessions.get(token),posts=>{
   boardPosts=posts
   const update=JSON.stringify({boardPosts})
   for(const client of wss.clients)if(client.readyState===1)client.send(update)
@@ -25,7 +27,7 @@ const board=require('./board')(__dirname+'/messages.json',token=>sessions.get(to
   boardInk[side]=bits
   const update=JSON.stringify({boardInk:{[side]:bits}})
   for(const client of wss.clients)if(client.readyState===1)client.send(update)
-})
+},remote?.changed)}
 const {bottomLayer,fruitRock,launchPoint,flightStep,grove,hedge,noticeBoard,anchors,core,groundY,landingTime,fruitCenter,onPeel,pickBlock,joints,attach,crawl,nodes,ends,cells,shape,key,dirs,route,points}=require('./world')
 const players=new Map()
 const slots=grove.length*ends.length
@@ -1063,10 +1065,50 @@ function tick(){
   const msg=JSON.stringify({now,releaseOffsets,timers,growth,hedgehogs,chunks,scraps:[...scraps.values()],players:snapshots,ages:apples.map(a=>a.detached?(Date.now()-a.detached)/1000:null),gone:apples.map(a=>[...a.gone])})
   for(const ws of wss.clients)if(ws.readyState===1&&ws.bufferedAmount<65536)ws.send(msg)
 }
-if(require.main===module){
-  server.listen(process.env.PORT||3000,()=>console.log('Port',server.address().port))
-  setInterval(tick,90)
-  setInterval(worms.flush,5000)
-  for(const signal of ['SIGINT','SIGTERM'])process.once(signal,()=>{worms.flush();process.exit(0)})
+function saveWorld(){
+  return {
+    apples:apples.map(a=>({...a,gone:[...a.gone]})),
+    hedgehogs,scraps:[...scraps.values()].map(piece=>({...piece,links:falls.get(piece)?.floor||piece.links}))
+  }
 }
+function restoreWorld(world){
+  if(!world)return
+  if(world.apples.length!==apples.length||world.hedgehogs.length!==hedgehogs.length)throw Error('Salvestatud maailm ei ühildu')
+  world.apples.forEach((a,i)=>{apples[i]={...a,gone:new Set(a.gone)}})
+  world.hedgehogs.forEach((h,i)=>Object.assign(hedgehogs[i],h,{target:null}))
+  for(const piece of world.scraps){
+    scraps.set(piece.id,piece)
+    nextScrap=Math.max(nextScrap,piece.id+1)
+  }
+}
+async function start(){
+  if(remote)restoreWorld(await remote.restore())
+  else if(process.env.RENDER)console.warn('Upstash puudub. Renderi kohalikud salvestused võivad kaduda.')
+  board=openBoard()
+  server.listen(process.env.PORT||3000,()=>console.log('Port',server.address().port))
+  let dirty=false
+  const loop=setInterval(()=>{
+    if(players.size)dirty=true
+    tick()
+  },90)
+  const save=setInterval(worms.flush,5000)
+  async function sync(){
+    if(!remote)return
+    const world=dirty?saveWorld():null
+    dirty=false
+    await remote.flush(world)
+  }
+  const timer=setInterval(()=>sync().catch(()=>console.error('Upstashi salvestus ebaõnnestus, proovin uuesti')),10000)
+  for(const signal of ['SIGINT','SIGTERM'])process.once(signal,async()=>{
+    clearInterval(loop);clearInterval(save);clearInterval(timer)
+    server.close()
+    worms.flush()
+    await sync()
+    process.exit(0)
+  })
+}
+if(require.main===module)start().catch(error=>{
+  console.error('Mänguserveri käivitamine ebaõnnestus',error.message)
+  process.exitCode=1
+})
 module.exports={command,tick,players,leave,land,apples,scraps,dropLinks,updateFalls,hedgehogs,hunt,growApples}
