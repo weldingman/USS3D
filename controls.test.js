@@ -393,3 +393,14 @@ test('board drag draws and right drag erases without opening text input',async()
   assert.deepEqual(requests[0].points,[[50,50],[100,50]])
   players.clear()
 })
+
+test('board drawing leaves the p5 stroke function available across worm frames',()=>{
+  const {context}=setupControls()
+  let mouths=0
+  const noop=()=>{}
+  Object.assign(context,{noStroke:noop,fill:noop,circle:noop,stroke:noop,
+    strokeWeight:noop,noFill:noop,PI:Math.PI,arc:()=>mouths++})
+  vm.runInContext("worm(0,0,14,'green');worm(1,0,14,'green')",context)
+  assert.equal(mouths,2)
+  players.clear()
+})

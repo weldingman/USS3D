@@ -106,7 +106,7 @@ function clickBoard(e){
 }
 paper.tabIndex=-1
 const ink=el('ink'),layers={},pending=[]
-let stroke=null,erasing=false,saving=false
+let boardStroke=null,erasing=false,saving=false
 function choosePen(erase){
   erasing=erase
   for(const id of ['pen','eraser'])el(id).setAttribute('aria-pressed',String((id==='eraser')===erase))
@@ -149,7 +149,7 @@ function refreshInk(){
   ctx.fillStyle='#162e42'
   for(const [x,y,end] of layers[editing]||[])ctx.fillRect(x,y,end-x,1)
   for(const item of pending)if(item.side===editing)previewLine(ctx,item)
-  if(stroke?.drawing)previewLine(ctx,stroke)
+  if(boardStroke?.drawing)previewLine(ctx,boardStroke)
 }
 async function saveInk(){
   if(saving)return
@@ -198,9 +198,9 @@ function touchedPosts(points){
   return hits
 }
 function finishStroke(){
-  if(!stroke)return
-  const {drawing,points,erase,side}=stroke
-  stroke=null
+  if(!boardStroke)return
+  const {drawing,points,erase,side}=boardStroke
+  boardStroke=null
   if(drawing){
     const remove=erase?touchedPosts(points):[]
     pending.push({points,erase,side,remove,token:boardToken})
@@ -216,32 +216,32 @@ paper.oncontextmenu=e=>e.preventDefault()
 paper.onkeyup=e=>e.stopPropagation()
 paper.onpointerdown=e=>{
   e.stopPropagation()
-  if(stroke||note.readOnly||e.button!==0&&e.button!==2)return
+  if(boardStroke||note.readOnly||e.button!==0&&e.button!==2)return
   if(e.target===note&&note.value&&e.button===0)return
   e.preventDefault()
   const erase=erasing||e.button===2
-  stroke={id:e.pointerId,points:[inkPoint(e)],erase,side:editing,drawing:erase}
+  boardStroke={id:e.pointerId,points:[inkPoint(e)],erase,side:editing,drawing:erase}
   paper.setPointerCapture(e.pointerId)
   note.hidden=true
   paper.focus()
   if(erase)refreshInk()
 }
 paper.onpointermove=e=>{
-  if(!stroke||stroke.id!==e.pointerId)return
-  const p=inkPoint(e),last=stroke.points.at(-1)
-  if(Math.hypot(p[0]-last[0],p[1]-last[1])<(stroke.drawing?1:2))return
-  stroke.drawing=true
-  stroke.points.push(p)
-  if(stroke.points.length===2048){
-    const next={...stroke,points:[p]}
+  if(!boardStroke||boardStroke.id!==e.pointerId)return
+  const p=inkPoint(e),last=boardStroke.points.at(-1)
+  if(Math.hypot(p[0]-last[0],p[1]-last[1])<(boardStroke.drawing?1:2))return
+  boardStroke.drawing=true
+  boardStroke.points.push(p)
+  if(boardStroke.points.length===2048){
+    const next={...boardStroke,points:[p]}
     finishStroke()
-    stroke=next
+    boardStroke=next
   }
   refreshInk()
 }
 paper.onpointerup=paper.onpointercancel=paper.onlostpointercapture=e=>{
   e.stopPropagation()
-  if(stroke?.id===e.pointerId)finishStroke()
+  if(boardStroke?.id===e.pointerId)finishStroke()
 }
 paper.onkeydown=e=>{
   e.stopPropagation()
