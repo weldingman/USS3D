@@ -1,7 +1,8 @@
 const http = require('node:http')
 const fs = require('node:fs')
 const {WebSocketServer} = require('ws')
-const board = require("./board")(__dirname+"/messages.json")
+const sessions=new Map()
+const board=require('./board')(__dirname+'/messages.json',token=>sessions.get(token))
 const routes = new Map([['/world.js','world.js'],['/','index.html'],['/game.js','game.js'],['/p5.js','node_modules/p5/lib/p5.min.js']])
 const server = http.createServer((req,res)=>{
   if(req.url==="/messages")return board(req,res)
@@ -11,7 +12,7 @@ const server = http.createServer((req,res)=>{
   fs.createReadStream(__dirname+'/'+path).pipe(res)
 })
 const wss = new WebSocketServer({server,maxPayload:256})
-const {bottomLayer,fruitRock,launchPoint,flightStep,grove,anchors,core,groundY,landingTime,fruitCenter,onPeel,pickBlock,joints,attach,crawl,nodes,ends,cells,shape,key,dirs,route,points}=require('./world')
+const {bottomLayer,fruitRock,launchPoint,flightStep,grove,noticeBoard,anchors,core,groundY,landingTime,fruitCenter,onPeel,pickBlock,joints,attach,crawl,nodes,ends,cells,shape,key,dirs,route,points}=require('./world')
 const players=new Map()
 const slots=grove.length*ends.length
 const growTime=45000
@@ -360,6 +361,10 @@ function dismount(p){
 function groundStep(p){
   const [f,r]=p.drive,[a,,b]=p.body.forward
   const x=p.body.x[0]+2.25*(a*f-b*r),z=p.body.x[2]+2.25*(b*f+a*r)
+  const [bx,,bz]=noticeBoard
+  if(Math.abs(x-bx)<55&&Math.abs(z-bz)<13&&
+    Math.max(Math.abs(x-bx)-55,Math.abs(z-bz)-13)<
+    Math.max(Math.abs(p.body.x[0]-bx)-55,Math.abs(p.body.x[2]-bz)-13))return true
   for(const [tree,[ox,,oz]] of grove.entries()){
     if(Math.hypot(x-ox,z-oz)<58){
       delete p.exitApple
@@ -749,7 +754,10 @@ wss.on('connection',ws=>{
   const p={id,name:'Uss '+(id+1),node:0,score:0,last:0}
   leave(p)
   players.set(id,p)
-  ws.send(JSON.stringify({id}))
+  const boardToken=require('node:crypto').randomUUID()
+  sessions.set(boardToken,p)
+  ws.on('close',()=>sessions.delete(boardToken))
+  ws.send(JSON.stringify({id,boardToken}))
   ws.on('close',()=>players.delete(id))
   ws.on('message',data=>command(p,data.toString()))
 })

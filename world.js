@@ -6,6 +6,12 @@ const World=(()=>{
     nodes.push([side*w*.48,y-18,z,tier],[side*w,y-61,z*2,nodes.length])
   }
   const grove=[[0,0,0],[0,0,850],[810,0,415]]
+  const noticeBoard=[115,290,210]
+  function nearBoard(p){
+    if(!p?.body?.ground||p.apple>=0||p.flight||p.falling)return false
+    const [x,y,z]=p.body.x
+    return Math.hypot(x-noticeBoard[0],y-noticeBoard[1],z-noticeBoard[2])<=95
+  }
   const ends=[5,7,9,11,13,15]
   const points=nodes.map(([x,y,z])=>[x+z*.18,y-z*.12])
   const cells=[]
@@ -147,6 +153,6 @@ const joints=nodes.map(([x,y,z],i)=>{
     }
     if(x[1]>=290){x[1]=290;return {apple:-1}}
   }
-  return {bottomLayer,fruitRock,launchPoint,flightStep,grove,anchors,core,groundY,flightTime,landingTime,fruitCenter,onPeel,pickBlock,joints,radii,attach,crawl,bark,nodes,ends,points,cells,key,shape,dirs,route}
+  return {bottomLayer,fruitRock,launchPoint,flightStep,grove,nearBoard,noticeBoard,anchors,core,groundY,flightTime,landingTime,fruitCenter,onPeel,pickBlock,joints,radii,attach,crawl,bark,nodes,ends,points,cells,key,shape,dirs,route}
 })()
 if(typeof module!=='undefined')module.exports=World

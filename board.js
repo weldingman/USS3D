@@ -1,6 +1,7 @@
 const fs=require('node:fs')
 
-module.exports=function board(file){
+const {nearBoard}=require('./world')
+module.exports=function board(file,lookup){
   let posts=[]
   try{posts=JSON.parse(fs.readFileSync(file,'utf8'))}
   catch(error){if(error.code!=='ENOENT')throw error}
@@ -25,7 +26,9 @@ module.exports=function board(file){
       data=JSON.parse(body)
     }catch{return res.writeHead(400).end()}
     const clean=value=>typeof value==='string'?value.replace(/\s+/g,' ').trim():''
-    const name=clean(data?.name)||'Külaline',message=clean(data?.message)
+    const player=lookup(data?.token)
+    if(!nearBoard(player))return res.writeHead(403).end()
+    const name=player.name,message=clean(data?.message)
     if(!message||message.length>240||name.length>16)return res.writeHead(400).end()
     const time=Date.now()
     for(const [key,last] of recent)if(time-last>=5000)recent.delete(key)

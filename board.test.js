@@ -7,21 +7,30 @@ test('board validates, throttles and retains the latest 50 posts after restart',
   const dir=fs.mkdtempSync(require('node:os').tmpdir()+'/uss-')
   t.after(()=>fs.rmSync(dir,{recursive:true}))
   const file=dir+'/messages.json'
-  let handle=board(file)
-  async function request(message,ip='guest'){
-    const req=require('node:stream').Readable.from([JSON.stringify({message})])
+  const player={name:'Uss 1',apple:-1,body:{ground:true,x:[0,290,0]}}
+  const lookup=token=>token==='valid'?player:null
+  let handle=board(file,lookup)
+  async function request(message,ip='guest',token='valid'){
+    const req=require('node:stream').Readable.from([JSON.stringify({message,token})])
     Object.assign(req,{method:message===undefined?'GET':'POST',headers:{'content-type':'application/json'},socket:{remoteAddress:ip}})
     const res={setHeader(){},writeHead(status){this.status=status;return this},end(body){this.body=body}}
     await handle(req,res)
     return res.status||JSON.parse(res.body)
   }
+  assert.equal(await request('kaugel'),403)
+  player.body.x=require('./world').noticeBoard.slice()
+  assert.equal(await request('võõras','guest','invalid'),403)
+  player.falling=true
+  assert.equal(await request('õhus'),403)
+  player.falling=false
   assert.equal(await request('  '),400)
   assert.equal(await request('x'.repeat(241)),400)
   assert.equal((await request(' Tere! '))[0].message,'Tere!')
   assert.equal(await request('Veel'),429)
   for(let i=0;i<50;i++)await request(String(i),String(i))
-  handle=board(file)
+  handle=board(file,lookup)
   const posts=await request()
+  assert.equal(posts[0].name,player.name)
   assert.equal(posts.length,50)
   assert.equal(posts[0].message,'49')
 })

@@ -43,18 +43,20 @@ button{min-height:38px}#hint{margin:6px 0;font-size:12px}section{height:auto;min
 <dialog id="board" aria-labelledby="boardTitle">
 <div class="row"><h2 id="boardTitle">Teadetetahvel</h2><button id="closeBoard" aria-label="Sulge">×</button></div>
 <div id="posts"></div>
-<form id="postForm">
+<p id="boardGuide">Kirjutamiseks mine esimese puu juures oleva puittahvli juurde. Kaardil tähistab seda kollane silt.</p>
+<form id="postForm" hidden>
 <label for="note" id="author"></label>
 <textarea id="note" required maxlength="240" rows="3" placeholder="Jäta järgmisele mängijale sõnum…"></textarea>
-<div class="row"><small id="feedback" role="status"></small><button>Postita</button></div>
+<button>Postita</button>
 </form>
+<small id="feedback" role="status"></small>
 </dialog>
 <script>
 ;(()=>{
   const get=id=>document.getElementById(id)
   const board=get('board'),posts=get('posts'),note=get('note'),feedback=get('feedback')
   const form=get('postForm'),submit=form.querySelector('button')
-  let name,version=0
+  let version=0
   async function update(post){
     const current=++version
     feedback.textContent=post?'Salvestan…':'Laadin…'
@@ -62,9 +64,10 @@ button{min-height:38px}#hint{margin:6px 0;font-size:12px}section{height:auto;min
     try{
       const response=await fetch('/messages',post?{
         method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({name,message:note.value})
+        body:JSON.stringify({token:boardToken,message:note.value})
       }:{})
       if(current!==version)return
+      if(response.status===403){feedback.textContent='Mine tagasi tahvli juurde.';return}
       if(response.status===429){feedback.textContent='Oota postituste vahel 5 sekundit.';return}
       if(!response.ok)throw Error()
       const entries=await response.json()
@@ -87,8 +90,7 @@ button{min-height:38px}#hint{margin:6px 0;font-size:12px}section{height:auto;min
   get('openBoard').onpointerdown=get('openBoard').onpointerup=e=>e.stopPropagation()
   get('openBoard').onclick=()=>{
     stopWalking()
-    name=get('nickname').value.trim()||'Külaline'
-    get('author').textContent='Avalik sõnum · '+name+' · kuni 240 märki'
+    if(document.pointerLockElement)document.exitPointerLock()
     board.showModal()
     update(false)
   }

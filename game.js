@@ -1,7 +1,14 @@
 const el=id=>document.getElementById(id),arena=el('arena')
 const {grove,nodes,ends,points,cells,shape,key,dirs}=World
 const colors=['#55ffb9','#58caff','#ffd45e','#c899ff','#ff8eb6','#a7ff53','#ff9845','#ffffff']
-let ws,id,me,state,unit,origin,cell
+let ws,id,me,state,unit,origin,cell,boardToken
+function boardAccess(player){
+  const near=World.nearBoard(player)
+  el('openBoard').textContent=near?'Kirjuta tahvlile':'Teated'
+  el('postForm').hidden=!near
+  el('boardGuide').hidden=near
+  if(near)el('author').textContent='Avalik sõnum · '+player.name+' · kuni 240 märki'
+}
 function send(s){if(ws?.readyState===1)ws.send(s)}
 const touchUI=typeof matchMedia==='function'&&matchMedia('(any-pointer:coarse), (max-width:760px)').matches
 const nickname=el('nickname')
@@ -32,6 +39,7 @@ function connect(){
     const data=JSON.parse(e.data)
     if('id' in data){
       id=data.id
+      boardToken=data.boardToken
       lastLook=''
       nickname.placeholder='Uss '+(id+1)
       if(nickname.value)send('name:'+nickname.value)
@@ -51,6 +59,7 @@ function connect(){
     const previous=me?.apple
     for(const player of state.players)if(player.exposed)joinGroundTail(player)
     me=state.players.find(p=>p.id===id)
+    boardAccess(me)
     preview=flightPreview(me,state)
     if(me.duel){
       const {won,other,gain}=me.duel
@@ -156,6 +165,7 @@ function connect(){
     }else if(me.falling)el('mode').textContent='KUKUD'
   }
   ws.onclose=e=>{
+    boardAccess(null)
     stopWalking()
     el('status').textContent=e.code===4000?'Puu täis':'Ühendan…'
     setTimeout(connect,2000)
@@ -502,6 +512,7 @@ function orchard(){
     const l=.65+.26*nz-.3*ny-.15*nx+.04*part.wood
     face(poly,'rgb('+[185,101,54].map(v=>Math.round(v*l)).join(',')+')')
   }
+  if(me.tree===0)drawBoard(grove[0],(poly,color)=>face(poly.map(project),color))
   drawHedgehogs(grove[me.tree],(poly,color)=>face(poly.map(project),color),p=>Math.hypot(...p)<565)
   const offsets=corners.map(v=>project(v.map(x=>x*5)))
   const visible=dirs.map((d,i)=>({i,n:project(d)})).filter(f=>f.n[2]>.0001)
@@ -966,6 +977,7 @@ function drawFPV(){
   }
   const tags=[]
   const origin=originForTail(skin)
+  if(tree&&visible(delta3(World.noticeBoard,origin),140))drawBoard(origin,surface)
   if(tree)drawHedgehogs(origin,surface,p=>visible(p,46)&&camera(p)[2]<770)
   for(const piece of state.scraps||[]){
     if(piece.space===tailSpace(me)||tree&&piece.space==='orchard')drawPiece(piece,origin,surface,(p,r)=>visible(p,r)&&camera(p)[2]<950)
@@ -1169,6 +1181,33 @@ function drawHunger(ctx,origin,project,zoom=1){
     ctx.restore()
   }
 }
+function drawBoard(origin,surface){
+  const [x,y,z]=delta3(World.noticeBoard,origin)
+  function panel(left,top,w,h,depth,color){
+    surface([[left,top],[left+w,top],[left+w,top+h],[left,top+h]]
+      .map(([u,v])=>[x+u,y+v,z+depth]),color)
+  }
+  function timber(left,top,w,h,d){
+    for(const side of [-1,1]){
+      panel(left,top,w,h,side*d,'#93502b')
+      const u=x+left+(side>0?w:0)
+      surface([[u,y+top,z-d],[u,y+top,z+d],[u,y+top+h,z+d],[u,y+top+h,z-d]],'#60341f')
+    }
+    surface([[left,-d],[left+w,-d],[left+w,d],[left,d]].map(([u,v])=>[x+u,y+top,z+v]),'#ecac5c')
+  }
+  for(const u of [-42,34])timber(u,-94,8,98,4)
+  timber(-52,-91,104,64,6)
+  timber(-57,-98,114,8,9)
+  for(const side of [-1,1]){
+    panel(-47,-86,94,54,side*6.2,'#d59b56')
+    for(const [u,v,color] of [[-40,-79,'#fff0bd'],[-12,-72,'#a5ffde'],[16,-81,'#ffe381']]){
+      panel(u,v,23,31,side*6.5,color)
+      panel(u+10,v+1,4,4,side*7,'#c84030')
+      for(let j=0;j<3;j++)panel(u+4,v+10+j*5,15-j*2,2,side*7,'#846347')
+    }
+  }
+}
+
 function drawHedgehogs(origin,surface,visible){
   for(const h of state.hedgehogs||[]){
     const base=hogPosition(h,origin)
@@ -1254,6 +1293,10 @@ function orchardMap(axes,large=false){
       text('Nälg '+Math.round(h.hunger)+'%',u,v-9)
     }
   }
+  const [bx,by]=mapPoint(World.noticeBoard)
+  stroke('#432709');strokeWeight(1);fill('#ffda72')
+  rect(bx-5,by-3,10,6,1)
+  if(large){noStroke();textSize(7);text('Teated',bx+19,by)}
   const [x,y]=mapPoint(me.body.x)
   translate(x,y)
   rotate(atan2(axes[2][2],axes[2][0]))
