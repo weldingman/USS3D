@@ -2,3 +2,5 @@ node_modules/
 messages.json
 messages.json.tmp
 messages.json.ink*
+
+.worms/

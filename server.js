@@ -2,10 +2,13 @@ const http = require('node:http')
 const fs = require('node:fs')
 const {WebSocketServer} = require('ws')
 const sessions=new Map()
+const {identify,storage}=require('./worms')
+const worms=storage(__dirname+'/.worms')
 
 const routes = new Map([['/world.js','world.js'],['/','index.html'],['/game.js','game.js'],['/p5.js','node_modules/p5/lib/p5.min.js']])
 const server = http.createServer((req,res)=>{
   if(req.url==="/messages")return board(req,res)
+  if(req.url==='/')identify(req,res)
   const path = routes.get(req.url)
   if(!path) return res.writeHead(404).end()
   res.setHeader('Content-Type',path.endsWith('.js')?'application/javascript':'text/html; charset=utf-8')
@@ -759,18 +762,15 @@ function command(p,s){
   p.path=route(p.node,target)
   if(!p.path.length)enter(p)
 }
-wss.on('connection',ws=>{
-  const id=Array.from({length:8},(_,i)=>i).find(i=>!players.has(i))
-  if(id===undefined)return ws.close(4000)
-  const p={id,name:'Uss '+(id+1),node:0,score:0,last:0}
-  leave(p)
-  players.set(id,p)
+wss.on('connection',(ws,req)=>{
+  const p=worms.join(req,ws,players,leave)
+  if(!p)return ws.close(4000)
+  const {id}=p
   const boardToken=require('node:crypto').randomUUID()
   sessions.set(boardToken,p)
   ws.on('close',()=>sessions.delete(boardToken))
   ws.send(JSON.stringify({id,boardToken,boardPosts,boardInk}))
-  ws.on('close',()=>players.delete(id))
-  ws.on('message',data=>command(p,data.toString()))
+  ws.on('message',data=>{if(players.get(id)===p)command(p,data.toString())})
 })
 // Tree and ground use orchard coordinates. Inside a fruit each link follows
 // the previous occupied cell. Keep a single authoritative path for late joins.
@@ -1066,5 +1066,7 @@ function tick(){
 if(require.main===module){
   server.listen(process.env.PORT||3000,()=>console.log('Port',server.address().port))
   setInterval(tick,90)
+  setInterval(worms.flush,5000)
+  for(const signal of ['SIGINT','SIGTERM'])process.once(signal,()=>{worms.flush();process.exit(0)})
 }
 module.exports={command,tick,players,leave,land,apples,scraps,dropLinks,updateFalls,hedgehogs,hunt,growApples}

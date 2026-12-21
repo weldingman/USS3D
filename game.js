@@ -288,6 +288,8 @@ function connect(){
     }
     if('id' in data){
       id=data.id
+      me=motion=climbBlend=null
+      tails.clear()
       boardToken=data.boardToken
       lastLook=''
       nickname.placeholder='Uss '+(id+1)
@@ -308,6 +310,7 @@ function connect(){
     const previous=me?.apple
     for(const player of state.players)if(player.exposed)joinGroundTail(player)
     me=state.players.find(p=>p.id===id)
+    if(previous===undefined&&me.body?.ground&&!fpv)el('fpv').click()
     if(editing&&!canWrite(editing))closePaper()
     preview=flightPreview(me,state)
     if(me.duel){
@@ -417,6 +420,11 @@ function connect(){
   ws.onclose=e=>{
     closePaper()
     stopWalking()
+    if(e.code===4001){
+      el('status').textContent='Uss on teises aknas'
+      me=null
+      return
+    }
     el('status').textContent=e.code===4000?'Puu täis':'Ühendan…'
     setTimeout(connect,2000)
   }
