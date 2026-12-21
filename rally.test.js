@@ -133,3 +133,31 @@ test('boost cannot fire early or stack and only forward travel through the blue 
   }
   assert.ok(partial&&full)
 })
+test('private practice allows live tuning without restarting or timing out',()=>{
+  function run(grip){
+    const race=Rally.race(()=>true,true),p={id:0,name:'Test'},players=new Map([[0,p]])
+    race.command(p,'test',100)
+    race.command(p,'drive:1,0',100)
+    const before=race.tick(players,400).cars[0]
+    assert.ok(before.speed>0)
+    race.command(p,'tune:100,100,100,awd,'+grip+',formula,#ff00aa',400)
+    assert.deepEqual(race.tick(players,400).cars[0],{...before,body:'formula',paint:'#ff00aa'})
+    race.command(p,'drive:1,1',400)
+    const car=race.tick(players,550).cars[0]
+    assert.ok(!race.tick(players,181000).ended)
+    return car.a
+  }
+  assert.ok(run(125)>run(75))
+})
+test('shared race rejects practice and locks validated custom paint and body at start',()=>{
+  const {act,read}=setup()
+  act(0,'test')
+  assert.equal(read(100).cars.length,0)
+  act(0,'tune:100,100,100,fwd,110,pickup,#123abc')
+  act(0,'time')
+  act(0,'tune:100,100,100,fwd,75,coupe,#ffffff')
+  const car=read(3100).cars[0]
+  assert.equal(car.body,'pickup')
+  assert.equal(car.paint,'#123abc')
+  assert.deepEqual(Rally.tuning({body:'unknown',paint:'red',grip:300}),{...Rally.tuning(),grip:125})
+})

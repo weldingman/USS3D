@@ -86,13 +86,30 @@ button{min-height:38px}#hint{margin:6px 0;font-size:12px}section{height:auto;min
 #garage input,#garage select{display:block;width:100%;margin:6px 0 0;accent-color:#54efbf}
 #garage select{background:#102534;color:#fff4d5;border:1px solid #649199;padding:5px;border-radius:6px}
 #garageInfo{grid-column:1/-1;color:#c3e3ed;font:12px Arial}
-#race:has(#garage:not([hidden])) #circuit{max-height:calc(96dvh - 270px)}
+#race:has(#garage:not([hidden])) #circuit{max-height:calc(96dvh - 345px)}
 #race #boost{background:linear-gradient(90deg,#61e7ff var(--charge),#264959 var(--charge));min-width:145px;color:#0b2941;font:bold 14px monospace;border:1px solid #8ef1ff;opacity:1}
 #race #boost:disabled{color:white;text-shadow:0 1px 3px #142732,0 0 3px #142732}
 #race #boost.ready{box-shadow:0 0 12px #61e7ff55}
 #boost[hidden]{display:none}
 #raceActions{display:inline-block}
-@media(max-width:700px){#garage:not([hidden]){grid-template-columns:repeat(2,1fr);padding:8px}#garage label{font-size:12px}#race:has(#garage:not([hidden])) #circuit{max-height:calc(96dvh - 360px)}#race #boost{min-width:120px}}
+@media(max-width:700px){#garage:not([hidden]){grid-template-columns:repeat(2,1fr);padding:8px}#garage label{font-size:12px}#race:has(#garage:not([hidden])) #circuit{max-height:calc(96dvh - 460px)}#race #boost{min-width:120px}}
+#garage #bodyPreview{display:block;width:100%;height:66px;background:#102534;border-radius:9px;object-fit:contain}
+#garage #carPaint{height:30px;border:0;border-radius:5px;background:#102534;padding:2px;cursor:pointer}
+#garage input[type=range]{cursor:pointer}
+#raceActions .practice{background:#ffcf61;color:#102534}
+#race.testing #garageInfo{display:none}
+#race.testing #raceRank{display:none}
+#race.testing #garage{margin-bottom:4px}
+#race.testing #garage input{touch-action:pan-y}
+@media(min-width:850px){
+#race:has(#garage:not([hidden])){width:min(97vw,1280px)}
+#race:has(#garage:not([hidden])) #raceBody{display:grid;grid-template-columns:minmax(0,1fr) 235px;gap:14px;align-items:center}
+#race:has(#garage:not([hidden])) #garage{display:flex;flex-direction:column;align-items:stretch;width:100%;gap:9px;max-height:calc(96dvh - 175px);overflow:auto}
+#race:has(#garage:not([hidden])) #circuit{max-height:calc(96dvh - 175px)}
+#race #garageInfo{text-align:left;line-height:1.35}
+}
+@media(max-width:849px){#garage:not([hidden]){grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;padding:8px}#garage #bodyPreview{height:48px}#garage label,#garage output{font-size:11px}#race:has(#garage:not([hidden])) #circuit{max-height:calc(96dvh - 365px)}}
+@media(max-width:540px){#garage:not([hidden]){grid-template-columns:repeat(2,minmax(0,1fr))}#garage select{padding:2px}#race:has(#garage:not([hidden])) #circuit{max-height:calc(96dvh - 425px)}}
 </style>
 <main>
 <header><h1>ÕUNAUSS <em>3D</em></h1><label><span>MÄNGIJA </span><input id="nickname" aria-label="Mängija nimi" placeholder="Sinu nimi" maxlength="16" autocomplete="off"></label><span id="status">Ühendan…</span></header>
@@ -110,15 +127,21 @@ button{min-height:38px}#hint{margin:6px 0;font-size:12px}section{height:auto;min
 
 <dialog id="race" aria-label="Õunaralli">
 <header><h2>ÕUNARALLI</h2><span id="raceStatus"></span><button id="raceClose" aria-label="Lahku rallilt">✕</button></header>
+<div id="raceBody">
 <canvas id="circuit" aria-label="Kolmeringiline võidusõit töölaual"></canvas>
-<div id="raceRank"></div>
 <div id="garage">
+<canvas id="bodyPreview" width="420" height="132" aria-label="Sinu ralliauto"></canvas>
+<label>Keretüüp<select id="carBody"><option value="rally">Ralliauto</option><option value="coupe">Kupee</option><option value="pickup">Pikap</option><option value="formula">Vormel</option></select></label>
+<label>Kere värv<input type="color" id="carPaint"></label>
 <label>Roolitundlikkus <output id="turnValue"></output><input type="range" min="75" max="125" step="5" id="turn"></label>
 <label>Tippkiirus <output id="topValue"></output><input type="range" min="75" max="125" step="5" id="top"></label>
 <label>Kiirendus <output id="accelValue"></output><input type="range" min="75" max="125" step="5" id="accel"></label>
+<label>Rehvide pidamine <output id="gripValue"></output><input type="range" min="75" max="125" step="5" id="grip"></label>
 <label>Vedu<select id="drive"><option value="rwd">Tagavedu</option><option value="fwd">Esivedu</option><option value="awd">4×4</option></select></label>
 <div id="garageInfo"></div>
 </div>
+</div>
+<div id="raceRank"></div>
 <button id="boost" hidden>⚡ BOOST</button>
 <div id="raceActions"></div>
 <div id="pedals"><div><button data-drive="KeyA" aria-label="Vasakule">◀</button><button data-drive="KeyD" aria-label="Paremale">▶</button></div><div><button data-drive="KeyS">Pidur</button><button data-drive="KeyW">Gaas</button></div></div>

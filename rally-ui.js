@@ -6,7 +6,29 @@
   ctx.scale(1.5,1.5)
   const {path,point,angle,size,laps}=Rally
   const garage=el('garage'),boost=el('boost')
-  const sliders=['turn','top','accel']
+  const sliders=['turn','top','accel','grip']
+  const preview=el('bodyPreview').getContext('2d')
+  let practice=null,driver=null,trial=null
+  function control(action){
+    if(practice)practice.command(driver,action,performance.now())
+    else send('race:'+action)
+  }
+  function testDrive(){
+    release()
+    if(practice){
+      practice=driver=trial=null
+    }else{
+      // The private circuit uses the same physics without occupying the shared race.
+      driver={id,name:me.name}
+      practice=Rally.race(()=>true,true)
+      tune()
+      control('test')
+      trial=practice.tick(new Map([[id,driver]]),performance.now())
+    }
+    dialog.classList.toggle('testing',!!practice)
+    last='';previous=current=null
+    sync()
+  }
   let saved
   try{saved=JSON.parse(localStorage.getItem('rallySetup'))}catch{}
   const setup=Rally.tuning(saved)
@@ -21,20 +43,27 @@
       el(key+'Value').textContent=setup[key]+'%'
     }
     setup.drive=el('drive').value
+    setup.body=el('carBody').value
+    setup.paint=el('carPaint').value
+    preview.clearRect(0,0,420,132)
+    preview.save();preview.scale(4.5,4.5)
+    car(preview,210/4.5,66/4.5,0,setup.paint,false,setup.body)
+    preview.restore()
+    if(practice)tune()
     el('garageInfo').textContent=descriptions[setup.drive]+' ⚡ Sinine rajalõik laadib boosti.'
     try{localStorage.setItem('rallySetup',JSON.stringify(setup))}catch{}
   }
   function tune(){
-    send('race:tune:'+setup.turn+','+setup.top+','+setup.accel+','+setup.drive)
+    control('tune:'+[setup.turn,setup.top,setup.accel,setup.drive,setup.grip,setup.body,setup.paint].join(','))
   }
-  for(const key of [...sliders,'drive']){
-    const input=el(key)
+  setup.paint??='#38e9ab'
+  for(const key of [...sliders,'drive','body','paint']){
+    const input=el(key==='body'?'carBody':key==='paint'?'carPaint':key)
     input.value=setup[key]
     input.oninput=applySetup
-    input.onchange=()=>{applySetup();tune()}
+    input.onchange=()=>{applySetup();if(!practice)tune()}
   }
-  applySetup()
-  boost.onclick=()=>send('race:boost')
+  boost.onclick=()=>control('boost')
   const palette=['#38e9ab','#62bcff','#ffc543','#ba93fc','#ff829b','#c1ef54','#ff8848','#faf7e2','#f24542','#4097ff']
   const color=id=>palette[id<0?7-id:id]
   const time=ms=>(ms/1000).toFixed(2).replace('.',',')+' s'
@@ -43,7 +72,7 @@
   const round=(g,x,y,w,h,r,fill)=>{
     g.beginPath();g.roundRect(x,y,w,h,r);g.fillStyle=fill;g.fill()
   }
-  function car(g,x,y,a,paint,active=false){
+  function car(g,x,y,a,paint,active=false,body='rally'){
     g.save()
     g.translate(x,y);g.rotate(a)
     if(active){
@@ -52,16 +81,54 @@
       for(const v of [-5,5])round(g,-53,v-3,40,6,3,flame)
     }
     round(g,-17,-8,36,21,6,'#160d0a6b')
-    for(const i of [-11,8])for(const j of [-11,7])round(g,i,j,8,4,1,'#141a21')
-    round(g,-16,-9,33,18,5,paint)
-    round(g,-12,-7,19,14,4,'#102437')
-    round(g,4,-5,2,10,1,'#81b5bf')
-    round(g,-9,-6,9,12,2,paint)
-    round(g,7,-2,10,4,1,'#fff6dc')
-    round(g,-16,-9,3,18,1,'#263443')
-    for(const j of [-7,4])round(g,14,j,3,3,1,'#fffcd7')
+    const glass='#102437',trim='#fff8e6'
+    const panel=(x,y,w,h,r,c)=>round(g,x,y,w,h,r,c)
+    for(const i of [-12,8])for(const j of [-11,6]){
+      panel(i,j,8,5,1.4,'#101722')
+      panel(i+1,j+1,6,1,.4,'#394751')
+    }
+    if(body==='formula'){
+      panel(-10,-8,22,16,2,glass)
+      panel(-15,-6,20,12,4,paint)
+      panel(-6,-4,23,8,3,paint)
+      panel(13,-9,4,18,1,paint)
+      panel(-17,-10,4,20,1,paint)
+      panel(-15,-8,1,16,0,trim)
+      panel(4,-1,12,2,1,trim)
+      panel(-6,-3.6,9,7.2,3.5,glass)
+      panel(-4,-2.5,5,5,2.5,'#ffb835')
+    }else if(body==='pickup'){
+      panel(-17,-9.5,34,19,2,paint)
+      panel(-15,-8,13,16,1,glass)
+      for(let j=-6;j<=6;j+=3)panel(-14,j,11,1,0,'#415261')
+      panel(-1,-8,12,16,2,glass)
+      panel(0,-7,7,14,1,paint)
+      panel(8,-6,1,12,0,'#7dcada')
+      panel(15,-9,2,18,0,'#c7d9d9')
+    }else if(body==='coupe'){
+      panel(-17,-8.5,35,17,7,paint)
+      panel(-12,-7,21,14,6,glass)
+      panel(-7,-6,11,12,4,paint)
+      panel(6,-4,1,8,1,'#93cbdf')
+      for(const j of [-4,2]){
+        panel(-16,j,4,2,1,trim)
+        panel(9,j,8,2,1,trim)
+      }
+    }else{
+      panel(-16,-9,33,18,5,paint)
+      panel(-12,-7,19,14,4,glass)
+      panel(4,-5,2,10,1,'#81b5bf')
+      panel(-9,-6,9,12,2,paint)
+      panel(7,-2,10,4,1,trim)
+      panel(-16,-9,3,18,1,'#263443')
+    }
+    if(body!=='formula')for(const j of [-7,4]){
+      panel(14,j,3,3,1,'#fffcd7')
+      panel(-16,j,2,3,.6,'#ed4434')
+    }
     g.restore()
   }
+  applySetup()
   function scenery(){
     const g=road.getContext('2d')
     g.scale(1.5,1.5)
@@ -139,23 +206,24 @@
   }
   function paint(){
     if(!dialog.open)return
-    const race=state.rally,now=state.now+performance.now()-received
+    if(practice)trial=practice.tick(new Map([[id,driver]]),performance.now())
+    const race=trial||state.rally,now=practice?performance.now():state.now+performance.now()-received
     ctx.drawImage(road,0,0,1000,600)
     const t=Math.min(1,(performance.now()-received)/90)
     for(const c of race.cars){
-      const old=(previous?.start===race.start&&previous.cars.find(p=>p.id===c.id))||c
+      const old=(!practice&&previous?.start===race.start&&previous.cars.find(p=>p.id===c.id))||c
       const x=old.x+(c.x-old.x)*t,y=old.y+(c.y-old.y)*t
-      car(ctx,x,y,old.a+Math.atan2(Math.sin(c.a-old.a),Math.cos(c.a-old.a))*t,color(c.id),c.boostUntil>now&&!c.finish&&!race.ended)
+      car(ctx,x,y,old.a+Math.atan2(Math.sin(c.a-old.a),Math.cos(c.a-old.a))*t,c.paint||color(c.id),c.boostUntil>now&&!c.finish&&!race.ended,c.body)
       const label=c.id===id?'SINA':c.name
       ctx.font='bold 14px Arial';ctx.textAlign='center'
       const w=ctx.measureText(label).width+14
       round(ctx,x-w/2,y-39,w,19,5,'#08151cea')
-      ctx.fillStyle=color(c.id);ctx.fillText(label,x,y-25)
+      ctx.fillStyle='#fff9e6';ctx.fillText(label,x,y-25)
     }
     if(!race.cars.length){
-      car(ctx,460,491,0,color(id));car(ctx,460,525,0,color(-1));car(ctx,418,491,0,color(-2))
+      car(ctx,460,491,0,setup.paint,false,setup.body);car(ctx,460,525,0,color(-1));car(ctx,418,491,0,color(-2))
     }
-    if(race.start&&now<race.start+750){
+    if(!practice&&race.start&&now<race.start+750){
       const n=Math.ceil((race.start-now)/1000)
       round(ctx,389,257,220,123,20,'#102737')
       ctx.textAlign='center';ctx.fillStyle=n>0?'#ffcd57':'#62ffbf';ctx.font='italic 1000 83px Arial'
@@ -165,7 +233,7 @@
   }
   function drive(){
     const key=(a,b)=>held.has(a)||held.has(b)?1:0
-    send('race:drive:'+(key('KeyW','ArrowUp')-key('KeyS','ArrowDown'))+','+(key('KeyD','ArrowRight')-key('KeyA','ArrowLeft')))
+    control('drive:' +(key('KeyW','ArrowUp')-key('KeyS','ArrowDown'))+','+(key('KeyD','ArrowRight')-key('KeyA','ArrowLeft')))
   }
   function release(){held.clear();if(dialog.open)drive()}
   dialog.onkeydown=dialog.onkeyup=e=>{
@@ -175,8 +243,8 @@
       if(e.type==='keydown'&&!e.repeat&&!boost.disabled)boost.click()
       return
     }
-    if(!garage.hidden&&garage.contains(e.target))return
-    if(e.code==='KeyR'&&e.type==='keydown'&&!e.repeat)send('race:reset')
+    if(!practice&&!garage.hidden&&garage.contains(e.target))return
+    if(e.code==='KeyR'&&e.type==='keydown'&&!e.repeat)control('reset')
     if(!/^(Arrow(Up|Down|Left|Right)|Key[WASD])$/.test(e.code))return
     e.preventDefault()
     if(e.repeat)return
@@ -195,24 +263,24 @@
   function sync(){
     if(!dialog.open)return
     if(!World.nearRally(me)){dialog.close();return}
-    const race=state.rally
+    const race=trial||state.rally,now=trial?performance.now():state.now
     previous=current
     current=race
     received=performance.now()
     const cars=race.cars.slice().sort((a,b)=>(a.finish||Infinity)-(b.finish||Infinity)||b.index-a.index)
     const mine=cars.find(c=>c.id===id),live=race.start&&!race.ended
-    garage.hidden=!!live
+    garage.hidden=!!live&&!practice
     boost.hidden=!live||!mine||!!mine.finish
     if(!boost.hidden){
-      const left=Math.max(0,mine.boostUntil-state.now)
-      const ready=mine.charge===100&&!left&&state.now>=race.start
+      const left=Math.max(0,mine.boostUntil-now)
+      const ready=mine.charge===100&&!left&&now>=race.start
       boost.disabled=!ready
       boost.classList.toggle('ready',ready)
       boost.style.setProperty('--charge',(left?100*left/Rally.boostMs:mine.charge)+'%')
       boost.textContent=left?'⚡ '+time(left):ready?'⚡ BOOST · 100%':'⚡ '+mine.charge+'%'
     }
     const position=cars.indexOf(mine)+1
-    el('raceStatus').textContent=race.ended?(cars[0]?.finish?'Võitis '+cars[0].name:'Aeg läbi'):
+    el('raceStatus').textContent=practice?'Proovisõit · Ring '+Math.max(1,Math.floor(mine.index/size)+1)+' · '+time(now-race.start):race.ended?(cars[0]?.finish?'Võitis '+cars[0].name:'Aeg läbi'):
       mine?.finish?'Finiš · '+time(mine.finish):live?mine?
       position+'. koht · Ring '+Math.max(1,Math.floor(mine.index/size)+1)+'/'+laps+' · '+time(Math.max(0,state.now-race.start)):'Pealtvaataja':
       race.mode==='multi'?'Stardis '+cars.length+'/8 · vaja vähemalt kahte':'Vali sõidurežiim'
@@ -221,9 +289,16 @@
     last=key
     const actions=el('raceActions'),ranking=el('raceRank')
     actions.replaceChildren();ranking.replaceChildren()
+    if(!mine||race.ended||practice){
+      const b=document.createElement('button')
+      b.className='practice'
+      b.textContent=practice?'Lõpeta test':'Proovisõit'
+      b.onclick=testDrive
+      actions.append(b)
+    }
     const action=(title,code)=>{
       const b=document.createElement('button')
-      b.textContent=title;b.onclick=()=>{release();if(code!=='reset')tune();send('race:'+code)}
+      b.textContent=title;b.onclick=()=>{release();if(code!=='reset')tune();control(code)}
       actions.append(b)
     }
     if(!race.mode||race.ended){
@@ -249,6 +324,7 @@
     heartbeat=setInterval(()=>{if(held.size)drive()},160)
   }
   dialog.onclose=()=>{
+    practice=driver=trial=null;dialog.classList.remove('testing')
     held.clear();clearInterval(heartbeat);cancelAnimationFrame(frame);send('race:leave')
   }
   el('raceClose').onclick=()=>dialog.close()
@@ -296,9 +372,10 @@
         }
         face(top,paint)
       }
-      block(3.1,1.9,15.7,17.6,color(model.id))
+      const paint=model.paint||color(model.id)
+      block(3.1,model.body==='formula'?1.1:1.9,15.7,17.6,paint)
       block(1.7,1.6,17.6,18.9,'#152c44')
-      face([corner(-1,-1.6,19),corner(1,-1.6,19),corner(1,1.6,19),corner(-1,1.6,19)],color(model.id))
+      face([corner(-1,-1.6,19),corner(1,-1.6,19),corner(1,1.6,19),corner(-1,1.6,19)],paint)
     }
     for(const s of [-1,1]){
       const u=x+s*42
