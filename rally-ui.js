@@ -9,6 +9,27 @@
   const sliders=['turn','top','accel','grip']
   const preview=el('bodyPreview').getContext('2d')
   let practice=null,driver=null,trial=null
+  let best=null
+  try{
+    const record=JSON.parse(localStorage.getItem('rallyBestLap'))
+    if(Number.isFinite(record?.ms)&&record.ms>0&&record.setup)best={ms:record.ms,setup:Rally.tuning(record.setup)}
+  }catch{}
+  function updateLaps(lap){
+    if(lap.previous&&(!best||lap.previous<best.ms)){
+      best={ms:lap.previous,setup:lap.setup}
+      try{localStorage.setItem('rallyBestLap',JSON.stringify(best))}catch{}
+    }
+    el('lastLap').textContent='Eelmine '+(lap.previous?time(lap.previous):'—')
+    el('bestLap').textContent='Rekord '+(best?time(best.ms):'—')
+    el('loadBest').hidden=!best
+  }
+  el('loadBest').onclick=()=>{
+    if(!best||!practice)return
+    for(const key of [...sliders,'drive'])el(key).value=best.setup[key]
+    el('carBody').value=best.setup.body
+    el('carPaint').value=best.setup.paint
+    applySetup()
+  }
   function control(action){
     if(practice)practice.command(driver,action,performance.now())
     else send('race:'+action)
@@ -25,6 +46,7 @@
       control('test')
       trial=practice.tick(new Map([[id,driver]]),performance.now())
     }
+    if(trial)updateLaps(trial.lap)
     dialog.classList.toggle('testing',!!practice)
     last='';previous=current=null
     sync()
@@ -50,7 +72,7 @@
     car(preview,210/4.5,66/4.5,0,setup.paint,false,setup.body)
     preview.restore()
     if(practice)tune()
-    el('garageInfo').textContent=descriptions[setup.drive]+' ⚡ Sinine rajalõik laadib boosti.'
+    el('garageInfo').textContent=descriptions[setup.drive]+' ⚡ Lae boosti kahe kurvi sinisel välisserval.'
     try{localStorage.setItem('rallySetup',JSON.stringify(setup))}catch{}
   }
   function tune(){
@@ -175,18 +197,20 @@
     }
     // Paint the exact interval that credits the battery on the server.
     const edge=(i,r)=>[point(i)[0]-Math.sin(angle(i))*r,point(i)[1]+Math.cos(angle(i))*r]
-    g.beginPath()
-    for(let i=Rally.chargeStart;i<=Rally.chargeEnd;i++)g.lineTo(...edge(i,42))
-    for(let i=Rally.chargeEnd;i>=Rally.chargeStart;i--)g.lineTo(...edge(i,-42))
-    g.closePath()
-    g.fillStyle='#007aa8';g.fill()
-    g.lineWidth=3;g.strokeStyle='#7efaff';g.stroke()
-    for(let i=Rally.chargeStart+3;i<Rally.chargeEnd;i+=7){
-      g.save();g.translate(...point(i));g.rotate(angle(i)-Math.PI)
+    for(const [from,to] of Rally.chargeZones){
       g.beginPath()
-      for(const [a,b] of [[3,-26],[-16,4],[-3,4],[-8,26],[16,-6],[4,-6],[12,-26]])g.lineTo(a,b)
-      g.closePath();g.fillStyle='#cfffff';g.fill()
-      g.restore()
+      for(let i=from;i<=to;i++)g.lineTo(...edge(i,42))
+      for(let i=to;i>=from;i--)g.lineTo(...edge(i,Rally.chargeEdge))
+      g.closePath()
+      g.fillStyle='#007aa8';g.fill()
+      g.lineWidth=3;g.strokeStyle='#7efaff';g.stroke()
+      for(let i=from+3;i<to;i+=7){
+        g.save();g.translate(...edge(i,25));g.rotate(angle(i)-Math.PI);g.scale(.52,.52)
+        g.beginPath()
+        for(const [a,b] of [[3,-26],[-16,4],[-3,4],[-8,26],[16,-6],[4,-6],[12,-26]])g.lineTo(a,b)
+        g.closePath();g.fillStyle='#cfffff';g.fill()
+        g.restore()
+      }
     }
     g.save();g.translate(...point(0));g.rotate(angle(0))
     for(let i=0;i<3;i++)for(let j=0;j<12;j++){
@@ -206,7 +230,11 @@
   }
   function paint(){
     if(!dialog.open)return
-    if(practice)trial=practice.tick(new Map([[id,driver]]),performance.now())
+    if(practice){
+      const previousLap=trial.lap
+      trial=practice.tick(new Map([[id,driver]]),performance.now())
+      if(previousLap!==trial.lap)updateLaps(trial.lap)
+    }
     const race=trial||state.rally,now=practice?performance.now():state.now+performance.now()-received
     ctx.drawImage(road,0,0,1000,600)
     const t=Math.min(1,(performance.now()-received)/90)
@@ -280,7 +308,7 @@
       boost.textContent=left?'⚡ '+time(left):ready?'⚡ BOOST · 100%':'⚡ '+mine.charge+'%'
     }
     const position=cars.indexOf(mine)+1
-    el('raceStatus').textContent=practice?'Proovisõit · Ring '+Math.max(1,Math.floor(mine.index/size)+1)+' · '+time(now-race.start):race.ended?(cars[0]?.finish?'Võitis '+cars[0].name:'Aeg läbi'):
+    el('raceStatus').textContent=practice?'Proovisõit · Ring '+race.lap.number+' · '+time(now-race.lap.start):race.ended?(cars[0]?.finish?'Võitis '+cars[0].name:'Aeg läbi'):
       mine?.finish?'Finiš · '+time(mine.finish):live?mine?
       position+'. koht · Ring '+Math.max(1,Math.floor(mine.index/size)+1)+'/'+laps+' · '+time(Math.max(0,state.now-race.start)):'Pealtvaataja':
       race.mode==='multi'?'Stardis '+cars.length+'/8 · vaja vähemalt kahte':'Vali sõidurežiim'
@@ -356,7 +384,10 @@
       return [x+u/10-50-r*Math.sin(a),y-15.6,z+v/10-30+r*Math.cos(a)]
     }
     for(let i=0;i<size;i+=4){
-      face([edge(i,-5),edge(i,5),edge(i+4,5),edge(i+4,-5)],i>=Rally.chargeStart&&i<Rally.chargeEnd?'#51eaff':'#263849')
+      const zone=Rally.chargeZones.some(([from,to])=>i>=from&&i<to)
+      const r=zone?Rally.chargeEdge/10:5
+      face([edge(i,-5),edge(i,r),edge(i+4,r),edge(i+4,-5)],'#263849')
+      if(zone)face([edge(i,r),edge(i,4.2),edge(i+4,4.2),edge(i+4,r)],'#51eaff')
     }
     const cars=state.rally?.cars
     const models=cars?.length?cars:[0,94,176].map((i,n)=>({x:point(i)[0],y:point(i)[1],a:angle(i),id:[0,-1,-2][n]}))

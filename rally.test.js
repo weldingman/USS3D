@@ -114,24 +114,51 @@ test('boost cannot fire early or stack and only forward travel through the blue 
   other.act(0,'time')
   other.act(0,'drive:1,0',3100)
   assert.ok(boosted.x>other.read(3350).cars[0].x)
-  let partial=false,full=false
-  for(let t=3440;t<26000;t+=90){
+  let zone=0,partial=false
+  for(let t=3440;t<26000;t+=45){
     const c=read(t).cars[0]
-    if(c.index<=Rally.chargeStart)assert.equal(c.charge,0)
+    const [from,to]=Rally.chargeZones[zone]
+    if(c.index<=from)assert.equal(c.charge,0)
     if(c.charge>0&&c.charge<100)partial=true
-    if(c.index>=Rally.chargeEnd){
+    if(c.index>=to){
+      assert.ok(partial)
       assert.equal(c.charge,100)
       act(0,'boost',t)
       act(0,'reset',t)
       assert.equal(read(t).cars[0].charge,0)
-      full=true
-      break
+      if(++zone===2)break
+      partial=false
+    }
+    const i=c.index+5,[x,y]=Rally.point(i),a=Rally.angle(i)
+    const error=Math.sin(Math.atan2(y+24*Math.cos(a)-c.y,x-24*Math.sin(a)-c.x)-c.a)
+    act(0,'drive:1,'+(Math.abs(error)<.09?0:Math.sign(error)),t)
+  }
+  assert.equal(zone,2)
+})
+test('practice times separate laps and keeps finish-line settings when retuned',()=>{
+  const race=Rally.race(()=>true,true),p={id:0,name:'Test'},players=new Map([[0,p]])
+  race.command(p,'test',100)
+  race.command(p,'tune:100,100,100,awd,110,coupe,#345abc',100)
+  let start=100
+  for(let t=100;t<60000;t+=60){
+    const {cars:[c],lap}=race.tick(players,t)
+    if(lap.start!==start){
+      assert.equal(lap.previous,lap.start-start)
+      assert.ok(lap.previous>5000)
+      if(lap.number===3){
+        assert.equal(lap.setup.body,'pickup')
+        return
+      }
+      start=lap.start
+      race.command(p,'tune:100,100,100,awd,100,pickup,#123abc',t)
+      assert.equal(lap.setup.body,'coupe')
+      assert.equal(lap.setup.grip,110)
     }
     const [x,y]=Rally.point(c.index+5)
     const error=Math.sin(Math.atan2(y-c.y,x-c.x)-c.a)
-    act(0,'drive:1,'+(Math.abs(error)<.12?0:Math.sign(error)),t)
+    race.command(p,'drive:1,'+(Math.abs(error)<.12?0:Math.sign(error)),t)
   }
-  assert.ok(partial&&full)
+  assert.fail('second lap did not finish')
 })
 test('private practice allows live tuning without restarting or timing out',()=>{
   function run(grip){
@@ -160,4 +187,18 @@ test('shared race rejects practice and locks validated custom paint and body at 
   assert.equal(car.body,'pickup')
   assert.equal(car.paint,'#123abc')
   assert.deepEqual(Rally.tuning({body:'unknown',paint:'red',grip:300}),{...Rally.tuning(),grip:125})
+})
+test('inside line bypasses both outer charging strips',()=>{
+  const {act,read}=setup()
+  act(0,'time')
+  act(0,'boost',3100)
+  for(let t=3100;t<30000;t+=45){
+    const c=read(t).cars[0]
+    assert.equal(c.charge,0)
+    if(c.index>=Rally.size)return
+    const i=c.index+5,[x,y]=Rally.point(i),a=Rally.angle(i)
+    const error=Math.sin(Math.atan2(y-20*Math.cos(a)-c.y,x+20*Math.sin(a)-c.x)-c.a)
+    act(0,'drive:1,'+(Math.abs(error)<.09?0:Math.sign(error)),t)
+  }
+  assert.fail('lap did not finish')
 })

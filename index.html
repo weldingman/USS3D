@@ -98,7 +98,10 @@ button{min-height:38px}#hint{margin:6px 0;font-size:12px}section{height:auto;min
 #garage input[type=range]{cursor:pointer}
 #raceActions .practice{background:#ffcf61;color:#102534}
 #race.testing #garageInfo{display:none}
-#race.testing #raceRank{display:none}
+#race.testing #raceRank,#race:not(.testing) #lapTimes{display:none}
+#lapTimes{font:bold 13px monospace;color:#ffefcf}
+#bestLap{color:#80ffd3}
+#race #loadBest{font-size:12px;padding:5px 9px;background:#285467;color:#fff}
 #race.testing #garage{margin-bottom:4px}
 #race.testing #garage input{touch-action:pan-y}
 @media(min-width:850px){
@@ -141,6 +144,7 @@ button{min-height:38px}#hint{margin:6px 0;font-size:12px}section{height:auto;min
 <div id="garageInfo"></div>
 </div>
 </div>
+<div id="lapTimes"><span id="lastLap"></span> · <strong id="bestLap"></strong> <button id="loadBest" hidden>Kasuta rekordi seadeid</button></div>
 <div id="raceRank"></div>
 <button id="boost" hidden>⚡ BOOST</button>
 <div id="raceActions"></div>

@@ -12,7 +12,8 @@ const Rally=(()=>{
   const size=path.length,laps=3
   const point=i=>path[(i%size+size)%size]
   const angle=i=>Math.atan2(point(i+1)[1]-point(i-1)[1],point(i+1)[0]-point(i-1)[0])
-  const chargeStart=182,chargeEnd=202,boostMs=1500
+  // Both bends turn left. Positive offsets lie outside the centreline.
+  const chargeZones=[[40,60],[200,220]],chargeEdge=9,boostMs=1500
   const defaults={turn:100,top:100,accel:100,drive:'awd',grip:100,body:'rally',paint:null}
   function tuning(value){
     const settings={...defaults}
@@ -65,7 +66,12 @@ const Rally=(()=>{
     // Only new forward progress charges the battery, never waiting or reversing.
     for(let i=car.furthest+1;i<=next;i++){
       const n=i%size
-      if(n>chargeStart&&n<=chargeEnd)car.charge=Math.min(100,car.charge+100/(chargeEnd-chargeStart))
+      for(const [from,to] of chargeZones){
+        if(n<=from||n>to)continue
+        const [x,y]=point(n),a=angle(n)
+        const offset=(car.y-y)*Math.cos(a)-(car.x-x)*Math.sin(a)
+        if(offset>=chargeEdge)car.charge=Math.min(100,car.charge+100/(to-from))
+      }
     }
     car.furthest=Math.max(car.furthest,next)
     car.index=next
@@ -78,6 +84,7 @@ const Rally=(()=>{
   }
   function race(near,practice=false){
     let cars=[],mode='',start=0,clock=0,ended=0
+    let lap=null
     const drivers=new Map(),settings=new WeakMap()
     function clear(){
       cars=[];drivers.clear();mode='';start=clock=ended=0
@@ -112,6 +119,7 @@ const Rally=(()=>{
       if(!car){
         if(practice&&action==='test'&&!mode){
           mode='test'
+          lap={number:1,start:now,previous:0,setup:null}
           start=now
           drivers.set(p,add(p.id,p.name,settings.get(p)))
           return
@@ -150,6 +158,9 @@ const Rally=(()=>{
             if(car.finish)continue
             if(car.until<clock)car.gas=car.steer=0
             advance(car,ms/1000,clock)
+            if(lap&&car.furthest>=lap.number*size){
+              lap={number:lap.number+1,start:clock,previous:clock-lap.start,setup:car.setup}
+            }
             if(!practice&&car.index>=size*laps){car.finish=clock-start;car.speed=0}
           }
           for(let i=0;i<cars.length;i++)for(let j=0;j<i;j++){
@@ -163,11 +174,11 @@ const Rally=(()=>{
         }
         if(!practice&&(cars.every(c=>c.finish)||now-start>=180000||cars.some(c=>c.finish&&now-start-c.finish>30000)))ended=now
       }
-      return {mode,start,ended,cars:cars.map(({id,name,x,y,a,index,finish,charge,boostUntil,setup,speed})=>
+      return {mode,start,ended,...(practice?{lap}:{}),cars:cars.map(({id,name,x,y,a,index,finish,charge,boostUntil,setup,speed})=>
         ({id,name,x,y,a,index,finish,charge,boostUntil,body:setup.body,paint:setup.paint,speed:Math.round(speed)}))}
     }
     return {tick,command}
   }
-  return {path,size,angle,point,laps,race,tuning,chargeStart,chargeEnd,boostMs}
+  return {path,size,angle,point,laps,race,tuning,chargeZones,chargeEdge,boostMs}
 })()
 if(typeof module!=='undefined')module.exports=Rally
