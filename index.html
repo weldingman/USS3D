@@ -30,13 +30,76 @@ button{margin:2px 3px;padding:8px 12px}#view,#reset{background:#263957;color:whi
 button{min-height:38px}#hint{margin:6px 0;font-size:12px}section{height:auto;min-height:70px}footer{min-height:26px;justify-content:center;height:auto}footer span:not(#mode){display:none}#mode{white-space:normal;font-size:11px}
 }
 @media(max-height:500px){header{height:40px}h1{font-size:21px}.row{padding:1px 0}strong{font-size:17px}section{min-height:44px}#hint{display:none}footer{height:26px}#stick{width:92px;bottom:6px}}
+#openBoard{position:absolute;right:6px;bottom:10px;z-index:3;background:#152947;color:#9fffd9;border:1px solid #47728a;box-shadow:none}
+#board{width:min(440px,94vw);background:#101d35;color:white;border:1px solid #42627c;border-radius:16px;padding:20px;max-height:92dvh}#board::backdrop{background:#030919ba}#board .row{padding:0}#board h2{margin:0;font-size:21px}#posts{margin:16px 0;max-height:40dvh;overflow:auto;overflow-wrap:anywhere;line-height:1.45}#posts article{padding:10px 0;border-top:1px solid #ffffff20}#posts small{display:block;color:#78edc4;margin-bottom:4px}#note{display:block;width:100%;margin:8px 0;padding:10px;font:inherit;color:white;background:#09142a;border:1px solid #526080;border-radius:8px;resize:vertical}
 </style>
 <main>
 <header><h1>ÕUNAUSS <em>3D</em></h1><label><span>MÄNGIJA </span><input id="nickname" aria-label="Mängija nimi" placeholder="Sinu nimi" maxlength="16" autocomplete="off"></label><span id="status">Ühendan…</span></header>
 <div class="row"><div><small>PUNKTID </small><strong id="score">000</strong></div><div id="rank"></div></div>
-<div id="arena"><div id="fallTimer" hidden>Õun kukub · <span id="fallTime"></span><div><i id="fallBar"></i></div></div><div id="stick" hidden aria-label="Liikumiskang"><div id="knob"></div></div><div id="duel" role="status" hidden></div></div>
+<div id="arena"><button id="openBoard" aria-haspopup="dialog">Teated</button><div id="fallTimer" hidden>Õun kukub · <span id="fallTime"></span><div><i id="fallBar"></i></div></div><div id="stick" hidden aria-label="Liikumiskang"><div id="knob"></div></div><div id="duel" role="status" hidden></div></div>
 <section><button id="fpv">B · FPV</button><button hidden id="mouseMode">Hiir · lohista</button><button id="release" hidden>Lase lahti</button><button id="eat" hidden>Tühik · hammusta</button><button id="skin" hidden>Koorele</button><button id="back" hidden>↩ Puule</button><button id="near" hidden>Q −</button><button id="far" hidden>E +</button><button id="view" hidden>Vaade · 3D</button><button id="reset">↺</button><div id="hint">Vali õun ja uss ronib selleni mööda oksi.</div></section>
 <footer><span>WASD / nooled · liigu</span><span id="mode">ÕUNAPUU</span><span>◆ +10 PUNKTI</span></footer>
 </main>
+<dialog id="board" aria-labelledby="boardTitle">
+<div class="row"><h2 id="boardTitle">Teadetetahvel</h2><button id="closeBoard" aria-label="Sulge">×</button></div>
+<div id="posts"></div>
+<form id="postForm">
+<label for="note" id="author"></label>
+<textarea id="note" required maxlength="240" rows="3" placeholder="Jäta järgmisele mängijale sõnum…"></textarea>
+<div class="row"><small id="feedback" role="status"></small><button>Postita</button></div>
+</form>
+</dialog>
+<script>
+;(()=>{
+  const get=id=>document.getElementById(id)
+  const board=get('board'),posts=get('posts'),note=get('note'),feedback=get('feedback')
+  const form=get('postForm'),submit=form.querySelector('button')
+  let name,version=0
+  async function update(post){
+    const current=++version
+    feedback.textContent=post?'Salvestan…':'Laadin…'
+    submit.disabled=true
+    try{
+      const response=await fetch('/messages',post?{
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({name,message:note.value})
+      }:{})
+      if(current!==version)return
+      if(response.status===429){feedback.textContent='Oota postituste vahel 5 sekundit.';return}
+      if(!response.ok)throw Error()
+      const entries=await response.json()
+      if(current!==version)return
+      posts.replaceChildren()
+      if(!entries.length)posts.textContent='Tahvel on tühi. Jäta esimene tervitus!'
+      for(const entry of entries){
+        const item=document.createElement('article'),meta=document.createElement('small')
+        meta.textContent=entry.name+' · '+new Date(entry.time).toLocaleString('et-EE',{dateStyle:'short',timeStyle:'short'})
+        item.append(meta,entry.message)
+        posts.append(item)
+      }
+      posts.scrollTop=0
+      if(post)note.value=''
+      feedback.textContent=post?'Sõnum avaldatud.':''
+    }catch{
+      if(current===version)feedback.textContent=post?'Postitamine ebaõnnestus.':'Laadimine ebaõnnestus.'
+    }finally{if(current===version)submit.disabled=false}
+  }
+  get('openBoard').onpointerdown=get('openBoard').onpointerup=e=>e.stopPropagation()
+  get('openBoard').onclick=()=>{
+    stopWalking()
+    name=get('nickname').value.trim()||'Külaline'
+    get('author').textContent='Avalik sõnum · '+name+' · kuni 240 märki'
+    board.showModal()
+    update(false)
+  }
+  board.onkeydown=board.onkeyup=e=>e.stopPropagation()
+  get('closeBoard').onclick=()=>board.close()
+  form.onsubmit=e=>{
+    e.preventDefault()
+    if(!note.value.trim()){feedback.textContent='Kirjuta sõnum.';return}
+    update(true)
+  }
+})()
+</script>
 <script src="/p5.js"></script><script src="/world.js"></script><script src="/game.js"></script>
 </html>

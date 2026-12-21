@@ -1,8 +1,10 @@
 const http = require('node:http')
 const fs = require('node:fs')
 const {WebSocketServer} = require('ws')
+const board = require("./board")(__dirname+"/messages.json")
 const routes = new Map([['/world.js','world.js'],['/','index.html'],['/game.js','game.js'],['/p5.js','node_modules/p5/lib/p5.min.js']])
 const server = http.createServer((req,res)=>{
+  if(req.url==="/messages")return board(req,res)
   const path = routes.get(req.url)
   if(!path) return res.writeHead(404).end()
   res.setHeader('Content-Type',path.endsWith('.js')?'application/javascript':'text/html; charset=utf-8')
