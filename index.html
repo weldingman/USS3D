@@ -38,11 +38,17 @@ button{min-height:38px}#hint{margin:6px 0;font-size:12px}section{height:auto;min
 #posts b{display:block;color:#833f20;font-size:.73em}
 #note{width:42%;border:0;border-bottom:1px solid #99532e;background:#fff9dd;color:#182e31;padding:0;outline-color:#975626;z-index:2}
 #feedback{position:absolute;top:104%;left:50%;transform:translateX(-50%);width:max-content;max-width:100%;font:bold 12px Arial;background:#102234;color:white;padding:4px 8px;border-radius:6px;pointer-events:none}
+#ink{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#pens{position:absolute;bottom:102%;left:50%;transform:translateX(-50%);white-space:nowrap}
+#pens button{font-size:12px;padding:6px 10px;box-shadow:none;background:#142945;color:white;min-height:28px}
+#pens button[aria-pressed=true]{background:#56ffbd;color:#142945}
+#paper{touch-action:none;user-select:none}
+#paper input{user-select:text}
 </style>
 <main>
 <header><h1>ÕUNAUSS <em>3D</em></h1><label><span>MÄNGIJA </span><input id="nickname" aria-label="Mängija nimi" placeholder="Sinu nimi" maxlength="16" autocomplete="off"></label><span id="status">Ühendan…</span></header>
 <div class="row"><div><small>PUNKTID </small><strong id="score">000</strong></div><div id="rank"></div></div>
-<div id="arena"><div id="paper" hidden><div id="posts"></div><input id="note" aria-label="Sõnum tahvlile" autocomplete="off" placeholder="Kirjuta siia…" maxlength="240" enterkeyhint="send"><div id="feedback" role="status"></div></div><div id="fallTimer" hidden>Õun kukub · <span id="fallTime"></span><div><i id="fallBar"></i></div></div><div id="stick" hidden aria-label="Liikumiskang"><div id="knob"></div></div><div id="duel" role="status" hidden></div></div>
+<div id="arena"><div id="paper" hidden><div id="posts"></div><canvas id="ink" width="470" height="270"></canvas><div id="pens"><button id="pen" aria-pressed="true">✎ Pliiats</button><button id="eraser" aria-pressed="false">Kustukumm</button></div><input id="note" aria-label="Sõnum tahvlile" autocomplete="off" placeholder="Kirjuta siia…" maxlength="240" enterkeyhint="send"><div id="feedback" role="status"></div></div><div id="fallTimer" hidden>Õun kukub · <span id="fallTime"></span><div><i id="fallBar"></i></div></div><div id="stick" hidden aria-label="Liikumiskang"><div id="knob"></div></div><div id="duel" role="status" hidden></div></div>
 <section><button id="fpv">B · FPV</button><button hidden id="mouseMode">Hiir · lohista</button><button id="release" hidden>Lase lahti</button><button id="eat" hidden>Tühik · hammusta</button><button id="skin" hidden>Koorele</button><button id="back" hidden>↩ Puule</button><button id="near" hidden>Q −</button><button id="far" hidden>E +</button><button id="view" hidden>Vaade · 3D</button><button id="reset">↺</button><div id="hint">Vali õun ja uss ronib selleni mööda oksi.</div></section>
 <footer><span>WASD / nooled · liigu</span><span id="mode">ÕUNAPUU</span><span>◆ +10 PUNKTI</span></footer>
 </main>

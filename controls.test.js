@@ -361,3 +361,28 @@ test('board supports end below the writing surface on both sides at oblique angl
     assert.ok(faces.filter(f=>f.color==='#93502b').every(f=>f.poly.every(p=>side*p[2]>0)))
   }
 })
+
+test('board drag draws and right drag erases without opening text input',async()=>{
+  const {context}=setupControls()
+  const requests=[]
+  context.fetch=async(_,options)=>{
+    requests.push(JSON.parse(options.body))
+    return {ok:true}
+  }
+  await vm.runInContext(`(async()=>{
+    editing=-1
+    paper.focus=paper.setPointerCapture=()=>{}
+    paper.getBoundingClientRect=()=>({left:10,top:10,width:940,height:540})
+    for(const button of [0,2]){
+      const e={button,pointerId:1,clientX:110,clientY:110,stopPropagation(){},preventDefault(){}}
+      paper.onpointerdown(e)
+      paper.onpointermove({...e,clientX:210})
+      paper.onpointerup(e)
+      if(!note.hidden)throw Error('text opened')
+      await Promise.resolve()
+    }
+  })()`,context)
+  assert.deepEqual(requests.map(r=>r.erase),[false,true])
+  assert.deepEqual(requests[0].points,[[50,50],[100,50]])
+  players.clear()
+})

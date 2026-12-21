@@ -45,3 +45,34 @@ test('board validates, throttles and retains the latest 50 posts after restart',
   assert.equal(posts.length,50)
   assert.equal(posts[0].message,'tagumine')
 })
+
+test('ink is side-specific, partially erasable and persistent',async t=>{
+  const dir=fs.mkdtempSync(require('node:os').tmpdir()+'/uss-ink-')
+  t.after(()=>fs.rmSync(dir,{recursive:true}))
+  const player={apple:-1,body:{ground:true,x:require('./world').noticeBoard.slice()}}
+  player.body.x[2]-=40
+  const layers={}
+  const open=()=>board(dir+'/board.json',()=>player,()=>{},(side,bits)=>{layers[side]=Buffer.from(bits,'base64')})
+  const handle=open()
+  async function draw(points,erase=false,side=-1){
+    const req=require('node:stream').Readable.from([JSON.stringify({side,points,erase})])
+    Object.assign(req,{method:'POST',headers:{'content-type':'application/json'},socket:{}})
+    const res={setHeader(){},writeHead(status){this.status=status;return this},end(){}}
+    await handle(req,res)
+    return res.status
+  }
+  function marked(x,side=-1){
+    const n=470*90+x
+    return !!(layers[side][n>>3]&(1<<(n%8)))
+  }
+  assert.equal(await draw([[470,90]]),400)
+  assert.equal(await draw([[80,90]],false,1),403)
+  assert.equal(await draw([[10,90],[150,90]]),204)
+  assert.ok(marked(80)&&!marked(80,1))
+  assert.equal(await draw([[80,75],[80,105]],true),204)
+  open()
+  assert.ok(marked(30)&&!marked(80)&&marked(130))
+  player.body.x[2]-=150
+  assert.equal(await draw([[30,90]],true),403)
+  assert.ok(marked(30))
+})

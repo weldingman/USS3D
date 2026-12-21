@@ -13,9 +13,14 @@ const server = http.createServer((req,res)=>{
 })
 const wss = new WebSocketServer({server,maxPayload:256})
 let boardPosts
+const boardInk={}
 const board=require('./board')(__dirname+'/messages.json',token=>sessions.get(token),posts=>{
   boardPosts=posts
   const update=JSON.stringify({boardPosts})
+  for(const client of wss.clients)if(client.readyState===1)client.send(update)
+},(side,bits)=>{
+  boardInk[side]=bits
+  const update=JSON.stringify({boardInk:{[side]:bits}})
   for(const client of wss.clients)if(client.readyState===1)client.send(update)
 })
 const {bottomLayer,fruitRock,launchPoint,flightStep,grove,hedge,noticeBoard,anchors,core,groundY,landingTime,fruitCenter,onPeel,pickBlock,joints,attach,crawl,nodes,ends,cells,shape,key,dirs,route,points}=require('./world')
@@ -763,7 +768,7 @@ wss.on('connection',ws=>{
   const boardToken=require('node:crypto').randomUUID()
   sessions.set(boardToken,p)
   ws.on('close',()=>sessions.delete(boardToken))
-  ws.send(JSON.stringify({id,boardToken,boardPosts}))
+  ws.send(JSON.stringify({id,boardToken,boardPosts,boardInk}))
   ws.on('close',()=>players.delete(id))
   ws.on('message',data=>command(p,data.toString()))
 })

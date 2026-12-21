@@ -1,7 +1,36 @@
 const fs=require('node:fs')
 
 const {nearBoard,noticeBoard}=require('./world')
-module.exports=function board(file,lookup,onChange=()=>{}){
+// Shared monochrome drawing layer, bounded independently of the stroke count.
+function paint(bits,points,erase){
+  const radius=erase?10:1.6
+  function dab(x,y){
+    for(let j=Math.max(0,Math.ceil(y-radius));j<=Math.min(269,y+radius);j++)
+      for(let i=Math.max(0,Math.ceil(x-radius));i<=Math.min(469,x+radius);i++){
+        if((i-x)**2+(j-y)**2>radius**2)continue
+        const n=j*470+i,mask=1<<(n%8)
+        if(erase)bits[n>>3]&=~mask
+        else bits[n>>3]|=mask
+      }
+  }
+  let [a,b]=points[0]
+  for(const [x,y] of points){
+    const steps=Math.max(1,Math.ceil(Math.hypot(x-a,y-b)/radius))
+    for(let i=1;i<=steps;i++)dab(a+(x-a)*i/steps,b+(y-b)*i/steps)
+    a=x;b=y
+  }
+}
+module.exports=function board(file,lookup,onChange=()=>{},onInk=()=>{}){
+  const ink={}
+  for(const side of [-1,1]){
+    try{ink[side]=fs.readFileSync(file+'.ink'+side)}
+    catch(error){
+      if(error.code!=='ENOENT')throw error
+      ink[side]=Buffer.alloc(Math.ceil(470*270/8))
+    }
+    onInk(side,ink[side].toString('base64'))
+  }
+  const limits=new WeakMap()
   let posts=[]
   try{posts=JSON.parse(fs.readFileSync(file,'utf8'))}
   catch(error){if(error.code!=='ENOENT')throw error}
@@ -27,7 +56,7 @@ module.exports=function board(file,lookup,onChange=()=>{}){
       req.setEncoding('utf8')
       for await(const chunk of req){
         body+=chunk
-        if(body.length>2048)return res.writeHead(413).end()
+        if(body.length>32768)return res.writeHead(413).end()
       }
       data=JSON.parse(body)
     }catch{return res.writeHead(400).end()}
@@ -36,6 +65,26 @@ module.exports=function board(file,lookup,onChange=()=>{}){
     if(!nearBoard(player))return res.writeHead(403).end()
     const side=Math.sign(player.body.x[2]-noticeBoard[2])
     if(!side||data.side!==side)return res.writeHead(403).end()
+    if(data.points!==undefined){
+      const {points,erase}=data
+      if(typeof erase!=='boolean'||!Array.isArray(points)||!points.length||points.length>2048||
+        !points.every(p=>Array.isArray(p)&&p.length===2&&Number.isInteger(p[0])&&Number.isInteger(p[1])&&
+          p[0]>=0&&p[0]<470&&p[1]>=0&&p[1]<270))return res.writeHead(400).end()
+      const now=Date.now()
+      const times=(limits.get(player)||[]).filter(t=>now-t<1000)
+      if(times.length>=16)return res.writeHead(429).end()
+      limits.set(player,[...times,now])
+      const next=Buffer.from(ink[side])
+      paint(next,points,erase)
+      const path=file+'.ink'+side
+      try{
+        fs.writeFileSync(path+'.tmp',next)
+        fs.renameSync(path+'.tmp',path)
+      }catch(error){console.error(error);return res.writeHead(503).end()}
+      ink[side]=next
+      onInk(side,next.toString('base64'))
+      return res.writeHead(204).end()
+    }
     const {u,v}=data
     if(![u,v].every(n=>Number.isFinite(n)&&n>=0&&n<=1))return res.writeHead(400).end()
     const name=player.name,message=clean(data?.message)

@@ -7,6 +7,7 @@ let boardFace=null,editing=0,editVersion=0
 const drafts={'-1':'',1:''}
 function closePaper(){
   if(!editing)return
+  finishStroke()
   drafts[editing]=note.value
   editing=0
   editVersion++
@@ -47,7 +48,7 @@ async function loadPaper(post=false){
   const version=++editVersion
   const side=editing
   note.readOnly=post
-  feedback.textContent=post?'Salvestan…':'Enter avaldab · Esc sulgeb'
+  feedback.textContent=post?'Salvestan…':'Lohista või klõpsa · Esc sulgeb'
   try{
     const response=await fetch('/messages',post?{
       method:'POST',headers:{'Content-Type':'application/json'},
@@ -93,29 +94,134 @@ function clickBoard(e){
   stopWalking()
   if(freeMouse){freeMouse=false;mouseMode()}
   editing=boardFace.side
+  if(erasing)choosePen(false)
+  note.hidden=false
   paper.hidden=false
   note.value=drafts[editing]
   showPosts(boardPosts)
+  refreshInk()
   loadPaper()
   note.focus({preventScroll:true})
 }
 paper.tabIndex=-1
-paper.onpointerup=paper.onkeyup=e=>e.stopPropagation()
+const ink=el('ink'),layers={},pending=[]
+let stroke=null,erasing=false,saving=false
+function choosePen(erase){
+  erasing=erase
+  for(const id of ['pen','eraser'])el(id).setAttribute('aria-pressed',String((id==='eraser')===erase))
+  paper.style.cursor=erase?'cell':'crosshair'
+  note.hidden=true
+  paper.focus()
+}
+el('pen').onclick=()=>choosePen(false)
+el('eraser').onclick=()=>choosePen(true)
+el('pens').onpointerdown=e=>e.stopPropagation()
+function decodeInk(side,bits){
+  const bytes=atob(bits),runs=[]
+  for(let y=0;y<270;y++){
+    let start=-1
+    for(let x=0;x<=470;x++){
+      const n=y*470+x,marked=x<470&&(bytes.charCodeAt(n>>3)&(1<<(n%8)))
+      if(marked&&start<0)start=x
+      if(!marked&&start>=0){runs.push([start,y,x]);start=-1}
+    }
+  }
+  layers[side]=runs
+  if(editing===Number(side))refreshInk()
+}
+function previewLine(ctx,{points,erase}){
+  ctx.globalCompositeOperation=erase?'destination-out':'source-over'
+  ctx.lineWidth=erase?20:3.2
+  ctx.lineCap=ctx.lineJoin='round'
+  ctx.strokeStyle='#162e42'
+  ctx.beginPath()
+  ctx.moveTo(points[0][0]+.01,points[0][1])
+  for(const p of points)ctx.lineTo(...p)
+  ctx.stroke()
+  ctx.globalCompositeOperation='source-over'
+}
+function refreshInk(){
+  if(!editing||!ink.getContext)return
+  const ctx=ink.getContext('2d')
+  ctx.clearRect(0,0,470,270)
+  ctx.fillStyle='#162e42'
+  for(const [x,y,end] of layers[editing]||[])ctx.fillRect(x,y,end-x,1)
+  for(const item of pending)if(item.side===editing)previewLine(ctx,item)
+  if(stroke?.drawing)previewLine(ctx,stroke)
+}
+async function saveInk(){
+  if(saving)return
+  saving=true
+  while(pending.length){
+    const item=pending[0]
+    try{
+      const response=await fetch('/messages',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify(item)})
+      if(!response.ok)throw Error()
+      if(editing===item.side)feedback.textContent='Salvestatud · Esc sulgeb'
+    }catch{
+      if(editing===item.side)feedback.textContent='Salvestamine ebaõnnestus.'
+    }
+    pending.shift()
+  }
+  saving=false
+  refreshInk()
+}
+function inkPoint(e){
+  const r=paper.getBoundingClientRect()
+  return [constrain(Math.round((e.clientX-r.left)*470/r.width),0,469),
+    constrain(Math.round((e.clientY-r.top)*270/r.height),0,269)]
+}
+function finishStroke(){
+  if(!stroke)return
+  const {drawing,points,erase,side}=stroke
+  stroke=null
+  if(drawing){
+    pending.push({points,erase,side,token:boardToken})
+    saveInk()
+  }else{
+    spot={u:points[0][0]/470,v:points[0][1]/270}
+    positionText(note,spot)
+    note.hidden=false
+    note.focus({preventScroll:true})
+  }
+}
+paper.oncontextmenu=e=>e.preventDefault()
+paper.onkeyup=e=>e.stopPropagation()
 paper.onpointerdown=e=>{
   e.stopPropagation()
-  if(e.target===note||note.readOnly||e.button!==0)return
+  if(stroke||note.readOnly||e.button!==0&&e.button!==2)return
+  if(e.target===note&&note.value&&e.button===0)return
   e.preventDefault()
-  const rect=paper.getBoundingClientRect()
-  spot={u:constrain((e.clientX-rect.left)/rect.width,0,1),v:constrain((e.clientY-rect.top)/rect.height,0,1)}
-  positionText(note,spot)
-  note.hidden=false
-  note.focus({preventScroll:true})
+  const erase=erasing||e.button===2
+  stroke={id:e.pointerId,points:[inkPoint(e)],erase,side:editing,drawing:erase}
+  paper.setPointerCapture(e.pointerId)
+  note.hidden=true
+  paper.focus()
+  if(erase)refreshInk()
+}
+paper.onpointermove=e=>{
+  if(!stroke||stroke.id!==e.pointerId)return
+  const p=inkPoint(e),last=stroke.points.at(-1)
+  if(Math.hypot(p[0]-last[0],p[1]-last[1])<(stroke.drawing?1:2))return
+  stroke.drawing=true
+  stroke.points.push(p)
+  if(stroke.points.length===2048){
+    const next={...stroke,points:[p]}
+    finishStroke()
+    stroke=next
+  }
+  refreshInk()
+}
+paper.onpointerup=paper.onpointercancel=paper.onlostpointercapture=e=>{
+  e.stopPropagation()
+  if(stroke?.id===e.pointerId)finishStroke()
 }
 paper.onkeydown=e=>{
   e.stopPropagation()
   if(e.isComposing)return
   if(e.key==='Escape')closePaper()
-  if(e.key==='Enter'&&!note.readOnly&&note.value.trim())loadPaper(true)
+  if(e.key==='Enter'&&!note.hidden&&!note.readOnly&&note.value.trim())loadPaper(true)
 }
 function send(s){if(ws?.readyState===1)ws.send(s)}
 const touchUI=typeof matchMedia==='function'&&matchMedia('(any-pointer:coarse), (max-width:760px)').matches
@@ -145,6 +251,10 @@ function connect(){
   ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host)
   ws.onmessage=e=>{
     const data=JSON.parse(e.data)
+    if(data.boardInk){
+      for(const [side,bits] of Object.entries(data.boardInk))decodeInk(side,bits)
+      if(!('id' in data))return
+    }
     if(data.boardPosts){
       boardPosts=data.boardPosts
       if(editing)showPosts(boardPosts)
@@ -1059,7 +1169,7 @@ function drawFPV(){
     const [x,y,z]=World.noticeBoard
     eye=[x,y-59,z+editing*86.3]
     axes=[[editing,0,0],[0,1,0],[0,0,-editing]]
-    const scale=Math.min(width/122,height/88,8)
+    const scale=Math.min(width/122,Math.max(1,height-82)/54,height/88,8)
     lens=80*scale
     paper.style.width=94*scale+'px'
     paper.style.height=54*scale+'px'
@@ -1360,7 +1470,21 @@ function drawBoardText(ctx,{x,y,z,side},camera,screen,near){
     }
   }
   const posts=boardPosts.filter(post=>post.side===side)
-  if(!posts.length){
+  const runs=layers[side]||[]
+  if(runs.length){
+    ctx.fillStyle='#162e42'
+    ctx.beginPath()
+    for(const [left,row,end] of runs){
+      const a=left/5-47,b=end/5-47,t=row/5-86
+      const corners=[at(a,t),at(b,t),at(b,t+.21),at(a,t+.21)]
+      if(corners.some(p=>p[2]<=near))continue
+      ctx.moveTo(...screen(corners[0]))
+      for(let j=1;j<4;j++)ctx.lineTo(...screen(corners[j]))
+      ctx.closePath()
+    }
+    ctx.fill()
+  }
+  if(!posts.length&&!runs.length){
     line('TEATED',-73,10,'#794025')
     line('Jäta tervitus!',-57,7,'#243534')
   }
