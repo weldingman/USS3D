@@ -11,8 +11,8 @@ test('board validates, throttles and retains the latest 50 posts after restart',
   const lookup=token=>token==='valid'?player:null
   let preview
   let handle=board(file,lookup,posts=>{preview=posts})
-  async function request(message,ip='guest',token='valid'){
-    const req=require('node:stream').Readable.from([JSON.stringify({message,token})])
+  async function request(message,ip='guest',token='valid',side=-1){
+    const req=require('node:stream').Readable.from([JSON.stringify({message,token,side})])
     Object.assign(req,{method:message===undefined?'GET':'POST',headers:{'content-type':'application/json'},socket:{remoteAddress:ip}})
     const res={setHeader(){},writeHead(status){this.status=status;return this},end(body){this.body=body}}
     await handle(req,res)
@@ -20,6 +20,8 @@ test('board validates, throttles and retains the latest 50 posts after restart',
   }
   assert.equal(await request('kaugel'),403)
   player.body.x=require('./world').noticeBoard.slice()
+  player.body.x[2]-=40
+  assert.equal(await request('vale külg','guest','valid',1),403)
   assert.equal(await request('võõras','guest','invalid'),403)
   player.falling=true
   assert.equal(await request('õhus'),403)
@@ -32,8 +34,12 @@ test('board validates, throttles and retains the latest 50 posts after restart',
   assert.deepEqual(preview.map(p=>p.message),['49','48'])
   handle=board(file,lookup,posts=>{preview=posts})
   assert.deepEqual(preview.map(p=>p.message),['49','48'])
+  player.body.x[2]+=80
+  assert.equal(await request('vale külg'),403)
+  await request('tagumine','other','valid',1)
+  assert.deepEqual(preview.map(p=>p.side),[-1,-1,1])
   const posts=await request()
   assert.equal(posts[0].name,player.name)
   assert.equal(posts.length,50)
-  assert.equal(posts[0].message,'49')
+  assert.equal(posts[0].message,'tagumine')
 })

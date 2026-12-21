@@ -284,10 +284,44 @@ test('board lettering reads left to right from either side and clips long posts'
       fillText(char){glyphs.push([char,this.x])}
     }
     vm.runInContext(`
-      boardPosts=[{name:'Õun',message:'Tere!'} ,{name:'Uss',message:'x'.repeat(240)}]
+      boardPosts=[{side:-side,name:'Muu',message:'Ei'},{side,name:'Õun',message:'Tere!'},{side,name:'Uss',message:'x'.repeat(240)}]
       drawBoardText(ctx,{x:0,y:0,z:0,side},([x,y])=>[side*x,y,80],([x,y])=>[x,y],3)
     `,context)
     assert.match(glyphs.map(g=>g[0]).join(''),/^ÕunTere!Ussx+…$/)
     assert.ok(glyphs[0][1]<glyphs[1][1])
   }
+})
+
+test('only a close click on the visible board side focuses writing and Enter posts to that side',async()=>{
+  const {context}=setupControls()
+  const requests=[]
+  context.fetch=async(_,options)=>{
+    if(options)requests.push(JSON.parse(options.body))
+    return {ok:true,json:async()=>[]}
+  }
+  vm.runInContext(`
+    width=800;height=500
+    arena.getBoundingClientRect=()=>({left:0,top:0})
+    note.focus=()=>{note.focused=true}
+    note.blur=()=>{note.focused=false}
+    const click={clientX:400,clientY:250}
+    for(const side of [-1,1]){
+      boardFace={side,poly:[[-80,-50],[80,-50],[60,50],[-60,50]]}
+      me.body={ground:true,x:World.noticeBoard.slice()}
+      me.body.x[2]+=side*150
+      clickBoard(click)
+      if(editing)throw Error('distant click')
+      me.body.x[2]-=side*100
+      clickBoard({...click,clientX:490})
+      if(editing)throw Error('missed click')
+      clickBoard(click)
+      if(editing!==side||!note.focused)throw Error('missing focus')
+      note.value='Tere'
+      paper.onkeydown({key:'Enter',stopPropagation(){}})
+      paper.onkeydown({key:'Escape',stopPropagation(){}})
+      if(editing||!paper.hidden)throw Error('still editing')
+    }
+  `,context)
+  assert.deepEqual(requests.map(p=>p.side),[-1,1])
+  players.clear()
 })

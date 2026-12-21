@@ -2,12 +2,86 @@ const el=id=>document.getElementById(id),arena=el('arena')
 const {grove,nodes,ends,points,cells,shape,key,dirs}=World
 const colors=['#55ffb9','#58caff','#ffd45e','#c899ff','#ff8eb6','#a7ff53','#ff9845','#ffffff']
 let ws,id,me,state,unit,origin,cell,boardToken
-function boardAccess(player){
-  const near=World.nearBoard(player)
-  el('openBoard').textContent=near?'Kirjuta tahvlile':'Teated'
-  el('postForm').hidden=!near
-  el('boardGuide').hidden=near
-  if(near)el('author').textContent='Avalik sõnum · '+player.name+' · kuni 240 märki'
+const paper=el('paper'),note=el('note'),feedback=el('feedback')
+let boardFace=null,editing=0,editVersion=0
+const drafts={'-1':'',1:''}
+function closePaper(){
+  if(!editing)return
+  drafts[editing]=note.value
+  editing=0
+  editVersion++
+  paper.hidden=true
+  note.blur()
+}
+function canWrite(side){
+  return fpv&&World.nearBoard(me)&&Math.sign(me.body.x[2]-World.noticeBoard[2])===side
+}
+function showPosts(posts){
+  const list=el('posts')
+  list.replaceChildren()
+  for(const post of posts){
+    if(post.side!==editing)continue
+    const row=document.createElement('article'),author=document.createElement('b')
+    author.textContent=post.name+' · '+new Date(post.time).toLocaleString('et-EE',{dateStyle:'short',timeStyle:'short'})
+    row.append(author,post.message)
+    list.append(row)
+  }
+  list.scrollTop=0
+}
+async function loadPaper(post=false){
+  const version=++editVersion
+  const side=editing
+  note.readOnly=post
+  feedback.textContent=post?'Salvestan…':'Enter avaldab · Esc sulgeb'
+  try{
+    const response=await fetch('/messages',post?{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({token:boardToken,side,message:note.value})
+    }:{})
+    if(version!==editVersion)return
+    if(response.status===429){feedback.textContent='Oota postituste vahel 5 sekundit.';return}
+    if(!response.ok)throw Error()
+    const entries=await response.json()
+    if(version!==editVersion)return
+    showPosts(entries)
+    if(post){
+      note.value=''
+      feedback.textContent='Avaldatud · Esc sulgeb'
+    }
+  }catch{
+    if(version===editVersion)feedback.textContent=post?'Postitamine ebaõnnestus.':'Laadimine ebaõnnestus.'
+  }finally{if(version===editVersion)note.readOnly=false}
+}
+function hitBoard(poly,x,y){
+  let sign=0
+  for(let i=0;i<poly.length;i++){
+    const [a,b]=poly[i],[c,d]=poly[(i+1)%poly.length]
+    const cross=(c-a)*(y-b)-(d-b)*(x-a)
+    if(sign*cross<0)return false
+    if(cross)sign=Math.sign(cross)
+  }
+  return sign!==0
+}
+function clickBoard(e){
+  if(!boardFace||!canWrite(boardFace.side))return
+  const rect=arena.getBoundingClientRect()
+  const locked=document.pointerLockElement===arena
+  if(!hitBoard(boardFace.poly,locked?0:e.clientX-rect.left-width/2,locked?0:e.clientY-rect.top-height/2))return
+  stopWalking()
+  if(freeMouse){freeMouse=false;mouseMode()}
+  editing=boardFace.side
+  paper.hidden=false
+  note.value=drafts[editing]
+  showPosts(boardPosts)
+  loadPaper()
+  note.focus({preventScroll:true})
+}
+paper.onpointerdown=paper.onpointerup=paper.onkeyup=e=>e.stopPropagation()
+paper.onkeydown=e=>{
+  e.stopPropagation()
+  if(e.isComposing)return
+  if(e.key==='Escape')closePaper()
+  if(e.key==='Enter'&&!note.readOnly&&note.value.trim())loadPaper(true)
 }
 function send(s){if(ws?.readyState===1)ws.send(s)}
 const touchUI=typeof matchMedia==='function'&&matchMedia('(any-pointer:coarse), (max-width:760px)').matches
@@ -63,7 +137,7 @@ function connect(){
     const previous=me?.apple
     for(const player of state.players)if(player.exposed)joinGroundTail(player)
     me=state.players.find(p=>p.id===id)
-    boardAccess(me)
+    if(editing&&!canWrite(editing))closePaper()
     preview=flightPreview(me,state)
     if(me.duel){
       const {won,other,gain}=me.duel
@@ -128,6 +202,7 @@ function connect(){
     el('release').textContent=touchUI?'Lase lahti':'Tühik · lase lahti'
     if(skin)el('back').hidden=false
     el('hint').textContent=skin?(fpv?'WASD · roni koorel  /  Sihi kuubikut ja vajuta tühikut  /  R · vaata alla':'B · naase õunakoorele'):fpv?(me.falling?'Kukud…':(freeMouse?'Liiguta hiirt':'Lohista vaatamiseks')+' · WASD liigub · M vahetab hiirerežiimi'):inside?(me.falling?'Kukud…':'Lohista õuna pööramiseks · Q/E liigub sügavuti · V vahetab vaadet'):(me.path.length?'Ronid mööda oksi…':'Lohista puu pööramiseks · Klõpsa oksal või õunal · R taastab eestvaate')
+    if(editing)el('hint').textContent='Enter avaldab sõnumi · Esc või klõps tahvlist väljaspool sulgeb'
     const i=riding(me)
     showFallTimer(state.timers?.[i])
     if(i>=0&&state.ages[i]!==null){
@@ -169,7 +244,7 @@ function connect(){
     }else if(me.falling)el('mode').textContent='KUKUD'
   }
   ws.onclose=e=>{
-    boardAccess(null)
+    closePaper()
     stopWalking()
     el('status').textContent=e.code===4000?'Puu täis':'Ühendan…'
     setTimeout(connect,2000)
@@ -205,6 +280,7 @@ el('eat').onclick=()=>{
   send('bite:'+targetBlock.k+':'+targetBlock.dir.join(','))
 }
 window.addEventListener('keydown',e=>{
+  if(editing){if(e.key==='Escape')closePaper();return}
   if(e.code==='Space'&&me?.hanging){
     e.preventDefault()
     if(!e.repeat)releaseSwing()
@@ -266,6 +342,8 @@ el('view').onclick=()=>{
   el('view').textContent='Vaade · '+['3D','Röntgen','Kiht'][mode]
 }
 arena.onpointerdown=e=>{
+  if(editing){closePaper();return}
+  if(fpv&&freeMouse&&e.button===0&&document.pointerLockElement===arena){clickBoard(e);return}
   if(!me||!origin||drag||fpv&&freeMouse&&e.pointerType==="mouse")return
   const tree=me.apple<0||!!me.hanging
   drag={lookYaw,lookPitch,x:e.clientX,y:e.clientY,yaw:tree?treeYaw:yaw,pitch:tree?treePitch:pitch,id:e.pointerId,tree}
@@ -289,6 +367,7 @@ arena.onpointermove=e=>{
 }
 arena.onpointerup=e=>{
   if(!drag||drag.id!==e.pointerId)return
+  if(fpv&&!drag.moved&&e.button===0)clickBoard(e)
   if(!fpv&&!drag.moved&&drag.tree&&me.apple<0){
     const rect=arena.getBoundingClientRect()
     const x=(e.clientX-rect.left-origin[0])/unit,y=(e.clientY-rect.top-origin[1])/unit
@@ -703,6 +782,7 @@ function insideApple(){
   pop()
 }
 function draw(){
+  boardFace=null
   labels.length=0
   breezeTime=millis()/1000
   clear()
@@ -807,6 +887,7 @@ el('mouseMode').onclick=()=>{
 }
 el('fpv').onclick=()=>{
   stopWalking()
+  closePaper()
   fpv=!fpv
   el('stick').hidden=!fpv
   drag=motion=climbBlend=null
@@ -937,7 +1018,19 @@ function drawFPV(){
     targetBlock=k?{k,dir:axes[2]}:null
     el('eat').disabled=!k
   }
-  const lens=Math.min(width*.46,height*(tree?.50:.43)),near=tree?3:.035
+  let lens=Math.min(width*.46,height*(tree?.50:.43))
+  const near=tree?3:.035
+  if(editing){
+    const [x,y,z]=World.noticeBoard
+    eye=[x,y-59,z+editing*86.3]
+    axes=[[editing,0,0],[0,1,0],[0,0,-editing]]
+    const scale=Math.min(width/122,height/88,8)
+    lens=80*scale
+    paper.style.width=94*scale+'px'
+    paper.style.height=54*scale+'px'
+    paper.style.padding=2*scale+'px'
+    paper.style.fontSize=Math.max(13,Math.min(22,scale*4))+'px'
+  }
   const camera=p=>{
     const d=delta3(p,eye)
     return [dot3(d,axes[0]),dot3(d,axes[1]),dot3(d,axes[2])]
@@ -1088,12 +1181,14 @@ function drawFPV(){
     ctx.stroke()
     if(item.lettering){
       ctx.save()
+      boardFace={poly:item.poly,side:item.lettering.side}
       ctx.clip()
       drawBoardText(ctx,item.lettering,camera,screen,near)
       ctx.restore()
     }
   }
   ctx.restore()
+  if(editing)return
   if(tree)drawHunger(ctx,origin,p=>{
     const v=camera(p)
     return v[2]>near&&v[2]<510?screen(v):null
@@ -1115,7 +1210,7 @@ function drawFPV(){
   stroke('#62ffce');strokeWeight(2);circle(0,0,16);point(0,0)
   noStroke();fill('#091326df');rect(-124,height*.4-17,248,34,10)
   if(me.body?.ground)orchardMap(axes)
-  fill('#ffffff');text(skin!==undefined?(targetBlock?(touchUI?'Hammusta':'Tühik · hammusta'):'Sihi õuna · R'):me.flight?'Lend':state.hedgehogs?.some(h=>h.target===id)?'Siil jälitab sind!':me.falling?'Kukud…':me.hanging?swingGuide():tree?(me.body.ground?'Maapind':me.body.limb<=3?'Tüvi':'Oks'):'↑  '+focus.label,0,height*.4)
+  fill('#ffffff');text(skin!==undefined?(targetBlock?(touchUI?'Hammusta':'Tühik · hammusta'):'Sihi õuna · R'):me.flight?'Lend':state.hedgehogs?.some(h=>h.target===id)?'Siil jälitab sind!':me.falling?'Kukud…':me.hanging?swingGuide():tree?(me.body.ground?(boardFace&&canWrite(boardFace.side)?'Klõpsa tahvlil':'Maapind'):me.body.limb<=3?'Tüvi':'Oks'):'↑  '+focus.label,0,height*.4)
 }
 
 // Local coordinates: snout along +X, height above the grass along +Y.
@@ -1221,11 +1316,12 @@ function drawBoardText(ctx,{x,y,z,side},camera,screen,near){
       u=end
     }
   }
-  if(!boardPosts.length){
+  const posts=boardPosts.filter(post=>post.side===side)
+  if(!posts.length){
     line('TEATED',-73,10,'#794025')
     line('Jäta tervitus!',-57,7,'#243534')
   }
-  boardPosts.forEach(({name,message},i)=>{
+  posts.forEach(({name,message},i)=>{
     line(name,-82+24*i,5.5,'#974622')
     line(message,-75+24*i,7,'#182e31')
   })
@@ -1610,7 +1706,7 @@ function moveStick(e){
 }
 stick.onpointerdown=e=>{
   e.stopPropagation()
-  if(!fpv||!me||stickPointer!==null)return
+  if(editing||!fpv||!me||stickPointer!==null)return
   stickPointer=e.pointerId
   stick.setPointerCapture(e.pointerId)
   moveStick(e)
