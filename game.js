@@ -1414,17 +1414,24 @@ function drawBoard(origin,surface,eye){
     surface([[left,top],[left+w,top],[left+w,top+h],[left,top+h]]
       .map(([u,v])=>[x+u,y+v,z+depth]),color)
   }
-  function timber(left,top,w,h,d){
+  // Only submit outward faces. Hidden faces can otherwise sort in front
+  // of the writing surface when viewed at a shallow angle.
+  function timber(left,top,w,h,d,showTop=false){
     for(const side of [-1,1]){
-      panel(left,top,w,h,side*d,'#93502b')
+      if(side*(eye[2]-z)>d)panel(left,top,w,h,side*d,'#93502b')
       const u=x+left+(side>0?w:0)
-      surface([[u,y+top,z-d],[u,y+top,z+d],[u,y+top+h,z+d],[u,y+top+h,z-d]],'#60341f')
+      if(side*(eye[0]-u)>0)
+        surface([[u,y+top,z-d],[u,y+top,z+d],[u,y+top+h,z+d],[u,y+top+h,z-d]],'#60341f')
+      const level=y+top+(side>0?h:0)
+      if((side>0||showTop)&&side*(eye[1]-level)>0)
+        surface([[left,-d],[left+w,-d],[left+w,d],[left,d]].map(([u,v])=>[x+u,level,z+v]),
+          side>0?'#60341f':'#ecac5c')
     }
-    surface([[left,-d],[left+w,-d],[left+w,d],[left,d]].map(([u,v])=>[x+u,y+top,z+v]),'#ecac5c')
   }
-  for(const u of [-42,34])timber(u,-94,8,98,4)
-  timber(-52,-91,104,64,6)
-  timber(-57,-98,114,8,9)
+  const bottom=-27,top=-90
+  for(const u of [-42,34])timber(u,bottom,8,4-bottom,4)
+  timber(-52,top,104,bottom-top,6)
+  timber(-57,top-8,114,8,9,true)
   const side=Math.sign(eye[2]-z)
   if(Math.abs(eye[2]-z)<=6)return
   const front=z+side*6.3

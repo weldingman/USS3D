@@ -344,3 +344,20 @@ test('hedge joins its final section to the first without a gap',()=>{
     assert.deepEqual(face[2],next[3])
   })
 })
+
+test('board supports end below the writing surface on both sides at oblique angles',()=>{
+  const {context}=setupControls()
+  for(const side of [-1,1])for(const x of [-120,0,120])for(const y of [-120,-50,-15]){
+    context.eye=[x,y,side*15]
+    const faces=vm.runInContext(`(()=>{
+      const result=[]
+      drawBoard(World.noticeBoard,(poly,color)=>result.push({poly,color}),eye)
+      return result
+    })()`,context)
+    const posts=faces.filter(f=>f.poly.some(p=>p[1]===4))
+    assert.ok(posts.length>=2)
+    assert.ok(posts.every(f=>f.poly.every(p=>p[1]>=-27)))
+    assert.equal(faces.filter(f=>f.color==='#fff0bd').length,1)
+    assert.ok(faces.filter(f=>f.color==='#93502b').every(f=>f.poly.every(p=>side*p[2]>0)))
+  }
+})
