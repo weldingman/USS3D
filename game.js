@@ -276,6 +276,7 @@ function showFallTimer(timer){
   el('fallTime').textContent=Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')
   el('fallBar').style.width=Math.min(100,progress*100)+'%'
 }
+let snowTracks=[]
 function connect(){
   ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host)
   ws.onmessage=e=>{
@@ -291,6 +292,7 @@ function connect(){
     }
     if('id' in data){
       id=data.id
+      snowTracks=data.snowTracks||[]
       me=motion=climbBlend=null
       tails.clear()
       boardToken=data.boardToken
@@ -304,6 +306,8 @@ function connect(){
       h.from=prev?[prev.x,prev.z]:[h.x,h.z]
     }
     state=data
+    while(snowTracks.length&&data.now-snowTracks[0][0]>=weather.coverMs)snowTracks.shift()
+    for(const track of data.tracks||[])snowTracks.push([data.now,...track])
     state.received=performance.now()
     state.ages??=ends.map(()=>null)
     const fromTrunk=me?.body?.limb===1
@@ -1244,9 +1248,9 @@ function drawFPV(){
     return z+r>near&&Math.abs(x)<z*slopeX+r*marginX&&Math.abs(y)<z*slopeY+r*marginY
   }
   const screen=p=>[lens*p[0]/p[2],lens*p[1]/p[2]]
-  const queue=[]
+  const queue=[],tracks=[]
   const submerged=me.body?.ground&&eye[1]>290&&inRiver()
-  function surface(poly,paint,edge,lettering,chessSquare,depth){
+  function surface(poly,paint,edge,lettering,chessSquare,depth,batch){
     if(submerged&&poly.every(p=>p[1]<289))return
     const points=poly.map(camera),cut=[]
     for(let i=0;i<points.length;i++){
@@ -1255,6 +1259,7 @@ function drawFPV(){
       if((a[2]>=near)!==(b[2]>=near))cut.push(mix3(a,b,(near-a[2])/(b[2]-a[2])))
     }
     if(cut.length<3)return
+    if(batch){batch.push(cut.map(screen));return}
     queue.push({paint,edge,lettering,chessSquare,z:depth??cut.reduce((s,p)=>s+p[2],0)/cut.length,poly:cut.map(screen)})
   }
   function fruit(i,center,size,chunk=null,growth=null){
@@ -1279,13 +1284,19 @@ function drawFPV(){
   const origin=originForTail(skin)
   if(submerged)drawRiverBed(eye,surface,visible,frameTime)
   else if(tree){
+    if(weather.winter){
+      drawSnowTracks(snowTracks,state.now+frameTime-state.received,origin,eye,visible,(poly,paint,layer)=>{
+        const group=tracks[layer]??=new Map()
+        if(!group.has(paint))group.set(paint,[])
+        surface(poly,paint,null,null,undefined,Infinity,group.get(paint))
+      })
+      if(!editing&&!window.chessTable?.playing)snowField(eye,origin,axes,visible,surface,frameTime/1000)
+    }
     drawWaterfall(origin,surface,visible,frameTime)
     drawRiver(origin,surface,visible,frameTime)
     drawBridges(origin,surface,visible,eye)
   }
-  if(tree&&weather.winter){
-    if(!editing&&!window.chessTable?.playing)snowField(eye,origin,axes,visible,surface,frameTime/1000)
-  }else if(tree)drawFish(origin,surface,visible,eye,state.now+frameTime-state.received,submerged)
+  if(tree&&!weather.winter)drawFish(origin,surface,visible,eye,state.now+frameTime-state.received,submerged)
   if(tree&&visible(delta3(World.noticeBoard,origin),185)){
     drawHedge(origin,surface,visible)
     drawBoard(origin,surface,eye)
@@ -1394,6 +1405,17 @@ function drawFPV(){
     ctx.fillStyle='#10566b'
     ctx.fillRect(-width/2,-height/2,width,height)
   }else if(me.body?.ground)drawMeadow(ctx,eye,axes,lens)
+  // Fill each shade once. Overlapping ends then form one groove without seams.
+  for(const layer of tracks)for(const [paint,polys] of layer){
+    ctx.beginPath()
+    for(const poly of polys){
+      ctx.moveTo(...poly[0])
+      for(let i=1;i<poly.length;i++)ctx.lineTo(...poly[i])
+      ctx.closePath()
+    }
+    ctx.fillStyle=paint
+    ctx.fill()
+  }
   for(const item of queue.sort((a,b)=>b.z-a.z)){
     if(submerged)ctx.globalAlpha=Math.max(.08,1-item.z/300)
     if(item.chessSquare!==undefined&&World.nearChess(me))window.chessTable.capture(item)
@@ -1671,6 +1693,39 @@ function drawHedgehogs(origin,surface,visible){
   }
 }
 
+// Lay the print below the river, bridges and all moving objects. Successive
+// rounded ends overlap so turns leave one continuous depression in the snow.
+function drawSnowTracks(tracks,now,origin,eye,visible,mark){
+  const px=eye[0]+origin[0],pz=eye[2]+origin[2],y=289.8-origin[1]
+  for(const [stamp,x,z,u,v] of tracks){
+    const fresh=Math.min(1,1-(now-stamp)/weather.coverMs)
+    if(fresh<=0||Math.abs(x-px)>480||Math.abs(z-pz)>480)continue
+    const a=x-origin[0],b=z-origin[2],dx=u-x,dz=v-z
+    if(!visible([a,y,b],23))continue
+    const length=Math.hypot(dx,dz)
+    if(!length)continue
+    const c=dx/length,s=dz/length
+    const point=(along,across)=>[a+c*along-s*across,y,b+s*along+c*across]
+    const r=1.3+4.1*Math.sqrt(fresh)
+    const shade=Math.ceil(fresh*24)/24
+    const ink=(color,strength)=>color+Math.round(strength*shade).toString(16).padStart(2,'0')
+    const strip=(w,paint,layer)=>mark([point(-w,0),point(-w*.5,-w*.86),point(0,-w),
+      point(length,-w),point(length+w*.5,-w*.86),point(length+w,0),
+      point(length+w*.5,w*.86),point(length,w),point(0,w),point(-w*.5,w*.86)],paint,layer)
+    strip(r+1.6,ink('#f8fdff',195),0)
+    strip(r,ink('#547b99',166),1)
+    if(Math.abs(x-px)+Math.abs(z-pz)<230){
+      // Snow settles unevenly in the groove before it disappears.
+      for(let j=0;j<3;j++){
+        const seed=Math.sin(x*37+z*13+j*3)*473.29
+        const at=length*(seed-Math.floor(seed)),side=r*.67*Math.sin(seed)
+        const w=.16+1.75*(1-fresh)
+        mark([point(at-w,side),point(at,side-w*.7),point(at+w,side),point(at,side+w*.7)],ink('#f5fcff',210),2)
+      }
+    }
+  }
+}
+
 // Fixed world positions keep flakes moving past the camera as the player turns.
 const snowSeeds=Array.from({length:1250},(_,i)=>{
   const fraction=n=>n-Math.floor(n)
@@ -1683,12 +1738,25 @@ function snowField(eye,origin,axes,visible,surface,time){
     const x=wrap(420*a+time*(5+k*3)+4*Math.sin(time+25*b)-eye[0]-origin[0])
     const y=wrap(420*b+time*(22+k*17)-eye[1]-origin[1])
     const z=wrap(420*c+3*Math.sin(time*.7+a*60)-eye[2]-origin[2])
-    if(y+eye[1]+origin[1]>289)continue
+    const below=y+eye[1]+origin[1]-289.7
+    if(below>=0){
+      // Once a flake touches the meadow it stops drifting and blends into the snow.
+      const age=below/(22+k*17)
+      if(age>2.8)continue
+      const t=time-age
+      const u=eye[0]+wrap(420*a+t*(5+k*3)+4*Math.sin(t+25*b)-eye[0]-origin[0])
+      const v=eye[2]+wrap(420*c+3*Math.sin(t*.7+a*60)-eye[2]-origin[2])
+      const h=289.7-origin[1]
+      if(!visible([u,h,v],2)||World.riverAt(u+origin[0],v+origin[2]))continue
+      const w=(.6+k*.7)*(1-age/2.8)
+      surface([[u-w,h,v],[u,h,v+w],[u+w,h,v],[u,h,v-w]],'#f6fcffe0','#00000000',null,undefined,Infinity)
+      continue
+    }
     const center=[eye[0]+x,eye[1]+y,eye[2]+z]
     if(!visible(center,1))continue
     const d=Math.hypot(x,y,z)
     if(d<9||d>210)continue
-    const r=(.24+k*.52)*Math.min(1,d/65)
+    const r=Math.min((.24+k*.52)*Math.min(1,d/65),(.3-below)/1.25)
     const tip=(axis,n)=>center.map((v,j)=>v+axis[j]*r*n)
     surface([tip(right,-1),tip(down,-1.25),tip(right,1),tip(down,1.25)],d<100?'#ffffffed':'#ebf8ffae')
   }

@@ -546,3 +546,29 @@ test('winter hides diving, freezes the surface and moves snow above the meadow',
   assert.ok(a.snow.length>0&&a.snow.flat().every(p=>p.every(Number.isFinite)&&p[1]<=290))
   assert.notDeepEqual(a.snow,b.snow)
 })
+
+test('snow lands on the meadow and fills a track until no mark remains',t=>{
+  const {context}=setupControls()
+  t.after(()=>players.clear())
+  const result=vm.runInContext(`(()=>{
+    const eye=[200,262,200],origin=[0,0,0]
+    const settled=[]
+    snowField(eye,origin,[[1,0,0],[0,1,0],[0,0,1]],()=>true,poly=>{
+      if(poly.every(p=>p[1]===289.7))settled.push(poly)
+    },12)
+    function sample(age){
+      const layers=[]
+      drawSnowTracks([[0,200,200,214,200]],age,origin,eye,()=>true,(poly,paint,layer)=>{
+        layers[layer]={alpha:parseInt(paint.slice(-2),16),width:Math.max(...poly.map(p=>p[2]))-Math.min(...poly.map(p=>p[2]))}
+      })
+      return layers
+    }
+    return [settled.length,sample(0),sample(weather.coverMs*.75),sample(weather.coverMs)]
+  })()`,context)
+  const [settled,fresh,late,covered]=result
+  assert.ok(settled>0)
+  assert.ok(fresh[1].alpha>late[1].alpha)
+  assert.ok(fresh[1].width>late[1].width)
+  assert.ok(fresh[2].width<late[2].width)
+  assert.equal(covered.length,0)
+})

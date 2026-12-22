@@ -710,6 +710,14 @@ function command(p,s){
   p.path=route(p.node,target)
   if(!p.path.length)enter(p)
 }
+// Keep only recent movement on snow. Late arrivals receive the history once.
+const snowTracks=[]
+function recentTracks(now){
+  let expired=0
+  while(expired<snowTracks.length&&now-snowTracks[expired][0]>=weather.coverMs)expired++
+  if(expired)snowTracks.splice(0,expired)
+  return snowTracks
+}
 wss.on('connection',(ws,req)=>{
   const p=worms.join(req,ws,players,leave)
   if(!p)return ws.close(4000)
@@ -718,7 +726,7 @@ wss.on('connection',(ws,req)=>{
   const boardToken=require('node:crypto').randomUUID()
   sessions.set(boardToken,p)
   ws.on('close',()=>sessions.delete(boardToken))
-  ws.send(JSON.stringify({id,boardToken,boardPosts,boardInk}))
+  ws.send(JSON.stringify({id,snowTracks:recentTracks(Date.now()),boardToken,boardPosts,boardInk}))
   ws.on('message',data=>{if(players.get(id)===p)command(p,data.toString())})
 })
 // Tree and ground use orchard coordinates. Inside a fruit each link follows
@@ -955,6 +963,7 @@ function growApples(now){
   }
 }
 function tick(){
+  const tracks=[]
   updateFalls(Date.now())
   growApples(Date.now())
   for(const p of players.values()){
@@ -970,6 +979,7 @@ function tick(){
       }
       const drifting=weather.winter?glide.has(p.body):riverAt(p.body.x[0],p.body.x[2])
       if(walking||p.body.ground&&!p.body.bridge&&drifting){
+        const body=p.body,from=body.x
         for(let i=0;i<6;i++){
           if(p.body.ground){
             if(groundStep(p,walking))break
@@ -987,6 +997,12 @@ function tick(){
           if(!p.caughtLimb&&ends.includes(limb)&&along>.975&&!apples[appleAt(p,limb)].reset&&!apples[appleAt(p,limb)].detached){
             land(p,appleAt(p,limb))
             break
+          }
+        }
+        if(weather.winter&&body.ground&&p.body===body&&!body.bridge&&from[1]===290){
+          const [x,,z]=from,[u,,v]=body.x
+          if(Math.hypot(u-x,v-z)>.1&&!(riverAt(x,z)&&riverAt(u,v))){
+            tracks.push([Math.round(x),Math.round(z),Math.round(u),Math.round(v)])
           }
         }
       }
@@ -1008,6 +1024,8 @@ function tick(){
     swing(p,now)
   }
   hunt(now)
+  recentTracks(now)
+  for(const track of tracks)snowTracks.push([now,...track])
   const snapshots=[...players.values()].map(player=>{
     const {tailSpace,tailHead,links,...p}=player
     if(p.hanging)p.launchVelocity=swings.get(player)?.velocity||[0,0,0]
@@ -1025,7 +1043,7 @@ function tick(){
     return {deadline:a.fallAt,seconds:Math.ceil(left/1000),progress:left*fallRate(a.eaten)/fallDelay}
   })
   const releaseOffsets=apples.slice(0,slots).map(a=>a.releaseOffset)
-  const msg=JSON.stringify({now,tableCars:tableFeed.read(players,now),rally:rally.tick(players,now),chess:chess.tick(players,now),releaseOffsets,timers,growth,hedgehogs,chunks,scraps:[...scraps.values()],players:snapshots,ages:apples.map(a=>a.detached?(Date.now()-a.detached)/1000:null),gone:apples.map(a=>[...a.gone])})
+  const msg=JSON.stringify({now,tracks,tableCars:tableFeed.read(players,now),rally:rally.tick(players,now),chess:chess.tick(players,now),releaseOffsets,timers,growth,hedgehogs,chunks,scraps:[...scraps.values()],players:snapshots,ages:apples.map(a=>a.detached?(Date.now()-a.detached)/1000:null),gone:apples.map(a=>[...a.gone])})
   for(const ws of wss.clients)if(ws.readyState===1&&ws.bufferedAmount<65536)ws.send(msg)
 }
 function saveWorld(){
@@ -1075,4 +1093,4 @@ if(require.main===module)start().catch(error=>{
   console.error('Mänguserveri käivitamine ebaõnnestus',error.message)
   process.exitCode=1
 })
-module.exports={command,tick,players,leave,land,apples,scraps,dropLinks,updateFalls,hedgehogs,hunt,growApples}
+module.exports={command,tick,recentTracks,players,leave,land,apples,scraps,dropLinks,updateFalls,hedgehogs,hunt,growApples}

@@ -34,7 +34,7 @@ const World=(()=>{
   const anchors=['-1,0,0','1,0,0','0,1,0']
   // The same cross sections define the shoreline, current and map silhouette.
   // X decreases downstream, from the plunge pool to the western meadow edge.
-  const weather={winter:true}
+  const weather={winter:true,coverMs:30000}
   const riverSections=(()=>{
     const bends=[[1310,425,65],[1160,485,68],[980,660,81],[790,692,59],
       [580,566,73],[365,356,78],[210,352,56],[8,466,67],

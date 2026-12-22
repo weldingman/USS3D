@@ -967,3 +967,22 @@ test('ice supports returning swimmers, blocks dives and slows a sliding worm to 
   tick()
   assert.deepEqual(p.body.x,end)
 })
+
+test('fresh snow tracks follow moving worms and expire even when they stop',t=>{
+  const {recentTracks}=require('./server')
+  const {weather}=require('./world')
+  recentTracks(Infinity)
+  t.after(()=>{players.clear();recentTracks(Infinity)})
+  const p=groundPlayer(0,200,200,[1,0,0])
+  const q=groundPlayer(1,270,240,[0,0,1])
+  const ice=groundPlayer(2,790,692,[1,0,0])
+  for(const worm of [p,q,ice])command(worm,'m1000,0')
+  tick()
+  const history=recentTracks(Date.now())
+  assert.deepEqual(history.map(mark=>mark.slice(1)),[[200,200,214,200],[270,240,270,254]])
+  const stamp=history[0][0]
+  for(const worm of [p,q,ice])command(worm,'stop')
+  tick()
+  assert.equal(recentTracks(stamp+weather.coverMs-1).length,2)
+  assert.equal(recentTracks(stamp+weather.coverMs).length,0)
+})
