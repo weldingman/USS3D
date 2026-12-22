@@ -57,6 +57,15 @@ function persistence(dir,env=process.env,request=fetch){
     if(!writing)writing=drain().finally(()=>{writing=null})
     return writing
   }
-  return {restore,changed,flush}
+  async function saveBoard(files){
+    const pairs=[]
+    for(const [file,data] of files){
+      const name=path.relative(dir,file)
+      if(!allowed.test(name)||!name.startsWith('messages.json'))throw Error('Tundmatu tahvlifail')
+      pairs.push(name,Buffer.from(data).toString('base64'))
+    }
+    await command(['HSET',key,...pairs])
+  }
+  return {restore,changed,flush,saveBoard}
 }
 module.exports=persistence

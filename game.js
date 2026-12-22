@@ -61,11 +61,13 @@ async function loadPaper(post=false){
     const entries=await response.json()
     if(version!==editVersion)return
     showPosts(entries)
+    const temporary=response.headers.get('X-Board-Storage')==='temporary'
+    if(temporary)feedback.textContent='Ajutine tahvel · serveri uinumisel võib sisu kaduda'
     if(post){
       note.value=''
       note.hidden=true
       paper.focus()
-      feedback.textContent='Avaldatud · Esc sulgeb'
+      if(!temporary)feedback.textContent='Avaldatud · Esc sulgeb'
     }
   }catch{
     if(version===editVersion)feedback.textContent=post?'Postitamine ebaõnnestus.':'Laadimine ebaõnnestus.'
@@ -161,7 +163,7 @@ async function saveInk(){
       const response=await fetch('/messages',{method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify(item)})
       if(!response.ok)throw Error()
-      if(editing===item.side)feedback.textContent='Salvestatud · Esc sulgeb'
+      if(editing===item.side)feedback.textContent=response.headers.get('X-Board-Storage')==='temporary'?'Ajutine tahvel · sisu võib kaduda':'Salvestatud · Esc sulgeb'
     }catch{
       if(editing===item.side)feedback.textContent='Salvestamine ebaõnnestus.'
     }

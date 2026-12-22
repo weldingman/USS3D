@@ -21,7 +21,7 @@ function paint(bits,points,erase){
     a=x;b=y
   }
 }
-module.exports=function board(file,lookup,onChange=()=>{},onInk=()=>{},changed=()=>{}){
+module.exports=function board(file,lookup,onChange=()=>{},onInk=()=>{},saveBoard,temporary=false){
   const ink={}
   for(const side of [-1,1]){
     try{ink[side]=fs.readFileSync(file+'.ink'+side)}
@@ -40,12 +40,23 @@ module.exports=function board(file,lookup,onChange=()=>{},onInk=()=>{},changed=(
     post.side??=-1
     post.id??=randomUUID()
   }
-  function savePosts(next){
-    fs.writeFileSync(file+'.tmp',JSON.stringify(next))
-    fs.renameSync(file+'.tmp',file)
-    changed(file)
-    posts=next
-    publish()
+  let queue=Promise.resolve()
+  async function commit(next,side,bits){
+    const files=[]
+    if(next)files.push([file,JSON.stringify(next)])
+    if(bits)files.push([file+'.ink'+side,bits])
+    if(saveBoard)await saveBoard(files)
+    for(const [path,data] of files){
+      try{
+        fs.writeFileSync(path+'.tmp',data)
+        fs.renameSync(path+'.tmp',path)
+      }catch(error){
+        if(!saveBoard)throw error
+        console.error('Tahvli kohaliku koopia kirjutamine ebaõnnestus',error)
+      }
+    }
+    if(next){posts=next;publish()}
+    if(bits){ink[side]=bits;onInk(side,bits.toString('base64'))}
   }
   function publish(){
     onChange(posts)
@@ -54,6 +65,7 @@ module.exports=function board(file,lookup,onChange=()=>{},onInk=()=>{},changed=(
   const recent=new Map()
   return async function handle(req,res){
     res.setHeader('Cache-Control','no-store')
+    if(temporary)res.setHeader('X-Board-Storage','temporary')
     function reply(){
       res.setHeader('Content-Type','application/json; charset=utf-8')
       res.end(JSON.stringify(posts))
@@ -72,55 +84,44 @@ module.exports=function board(file,lookup,onChange=()=>{},onInk=()=>{},changed=(
       data=JSON.parse(body)
     }catch{return res.writeHead(400).end()}
     const clean=value=>typeof value==='string'?value.replace(/\s+/g,' ').trim():''
-    const player=lookup(data?.token)
-    if(!nearBoard(player))return res.writeHead(403).end()
-    const side=Math.sign(player.body.x[2]-noticeBoard[2])
-    if(!side||data.side!==side)return res.writeHead(403).end()
-    if(data.points!==undefined){
-      const {points,erase,remove=[]}=data
-      if(!Array.isArray(remove)||remove.length>50||(!erase&&remove.length)||
-        !remove.every(id=>typeof id==='string'))return res.writeHead(400).end()
-      if(typeof erase!=='boolean'||!Array.isArray(points)||!points.length||points.length>2048||
-        !points.every(p=>Array.isArray(p)&&p.length===2&&Number.isInteger(p[0])&&Number.isInteger(p[1])&&
-          p[0]>=0&&p[0]<470&&p[1]>=0&&p[1]<270))return res.writeHead(400).end()
-      const now=Date.now()
-      const times=(limits.get(player)||[]).filter(t=>now-t<1000)
-      if(times.length>=16)return res.writeHead(429).end()
-      limits.set(player,[...times,now])
-      const next=Buffer.from(ink[side])
-      paint(next,points,erase)
-      const path=file+'.ink'+side
-      try{
-        fs.writeFileSync(path+'.tmp',next)
-        fs.renameSync(path+'.tmp',path)
-      }catch(error){console.error(error);return res.writeHead(503).end()}
-      changed(path)
-      ink[side]=next
-      onInk(side,next.toString('base64'))
-      if(remove.length){
+    // Each edit must use the last confirmed board, including concurrent erasures.
+    queue=queue.then(async()=>{
+      const player=lookup(data?.token)
+      if(!nearBoard(player))return res.writeHead(403).end()
+      const side=Math.sign(player.body.x[2]-noticeBoard[2])
+      if(!side||data.side!==side)return res.writeHead(403).end()
+      if(data.points!==undefined){
+        const {points,erase,remove=[]}=data
+        if(!Array.isArray(remove)||remove.length>50||(!erase&&remove.length)||
+          !remove.every(id=>typeof id==='string'))return res.writeHead(400).end()
+        if(typeof erase!=='boolean'||!Array.isArray(points)||!points.length||points.length>2048||
+          !points.every(p=>Array.isArray(p)&&p.length===2&&Number.isInteger(p[0])&&Number.isInteger(p[1])&&
+            p[0]>=0&&p[0]<470&&p[1]>=0&&p[1]<270))return res.writeHead(400).end()
+        const now=Date.now()
+        const times=(limits.get(player)||[]).filter(t=>now-t<1000)
+        if(times.length>=16)return res.writeHead(429).end()
+        limits.set(player,[...times,now])
+        const next=Buffer.from(ink[side])
+        paint(next,points,erase)
         const keep=posts.filter(p=>p.side!==side||!remove.includes(p.id))
-        if(keep.length!==posts.length){
-          try{savePosts(keep)}
-          catch(error){console.error(error);return res.writeHead(503).end()}
-        }
+        await commit(keep.length===posts.length?null:keep,side,next)
+        return res.writeHead(204).end()
       }
-      return res.writeHead(204).end()
-    }
-    const {u,v}=data
-    if(![u,v].every(n=>Number.isFinite(n)&&n>=0&&n<=1))return res.writeHead(400).end()
-    const name=player.name,message=clean(data?.message)
-    if(!message||message.length>240||name.length>16)return res.writeHead(400).end()
-    const time=Date.now()
-    for(const [key,last] of recent)if(time-last>=5000)recent.delete(key)
-    if(recent.has(ip))return res.writeHead(429).end()
-    const next=[{id:randomUUID(),name,message,time,side,u,v},...posts.slice(0,49)]
-    try{
-      savePosts(next)
-    }catch(error){
+      const {u,v}=data
+      if(![u,v].every(n=>Number.isFinite(n)&&n>=0&&n<=1))return res.writeHead(400).end()
+      const name=player.name,message=clean(data?.message)
+      if(!message||message.length>240||name.length>16)return res.writeHead(400).end()
+      const time=Date.now()
+      for(const [key,last] of recent)if(time-last>=5000)recent.delete(key)
+      if(recent.has(ip))return res.writeHead(429).end()
+      const next=[{id:randomUUID(),name,message,time,side,u,v},...posts.slice(0,49)]
+      await commit(next)
+      recent.set(ip,time)
+      reply()
+    }).catch(error=>{
       console.error(error)
-      return res.writeHead(503).end()
-    }
-    recent.set(ip,time)
-    reply()
+      res.writeHead(503).end()
+    })
+    return queue
   }
 }

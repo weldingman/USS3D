@@ -36,7 +36,7 @@ function openBoard(){return require('./board')(__dirname+'/messages.json',token=
   boardInk[side]=bits
   const update=JSON.stringify({boardInk:{[side]:bits}})
   for(const client of wss.clients)if(client.readyState===1)client.send(update)
-},remote?.changed)}
+},remote?.saveBoard,Boolean(process.env.RENDER&&!remote))}
 const {bottomLayer,fruitRock,launchPoint,flightStep,grove,hedge,rallyIsland,chessBoard,noticeBoard,anchors,core,groundY,landingTime,fruitCenter,onPeel,pickBlock,joints,attach,crawl,nodes,ends,cells,shape,key,dirs,route,points}=require('./world')
 const players=new Map()
 const slots=grove.length*ends.length

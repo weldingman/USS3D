@@ -54,3 +54,23 @@ test('failed reads do not overwrite storage and failed writes are retried',async
   assert.equal(persistence(dir,{}),null)
   assert.throws(()=>persistence(dir,{UPSTASH_REDIS_REST_URL:'https://example.invalid'}))
 })
+
+test('concurrent board posts survive immediate cold start without a periodic flush',async t=>{
+  const request=database(),dir=directory(t),empty=directory(t)
+  const store=persistence(dir,env,request)
+  await store.restore()
+  const player={name:'Uss',apple:-1,body:{ground:true,x:require('./world').noticeBoard.slice()}}
+  player.body.x[2]-=40
+  const handle=require('./board')(dir+'/messages.json',()=>player,undefined,undefined,store.saveBoard)
+  async function send(message){
+    const req=require('node:stream').Readable.from([JSON.stringify({message,side:-1,u:.2,v:.3})])
+    Object.assign(req,{method:'POST',headers:{'content-type':'application/json'},socket:{remoteAddress:message}})
+    const res={setHeader(){},end(data){this.data=JSON.parse(data)}}
+    await handle(req,res)
+    return res.data
+  }
+  await Promise.all([send('Tere'),send('Head ööd')])
+  await persistence(empty,env,request).restore()
+  const posts=JSON.parse(fs.readFileSync(empty+'/messages.json'))
+  assert.deepEqual(posts.map(p=>p.message).sort(),['Head ööd','Tere'])
+})
