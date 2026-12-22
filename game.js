@@ -623,6 +623,47 @@ function springPalette(){
 
 // Stable meadow patches let every visitor see the same flowers open.
 const flowerBeds=[]
+// Suspend two nests from the lower limbs, clear of the apples at their tips.
+const hives=[[0,6],[2,4]].map(([tree,node])=>({
+  tree,anchor:mix3(joints[node],joints[node+1],.32)
+}))
+function hiveTop(hive,origin){
+  return add3(delta3(grove[hive.tree],origin),sway(hive.anchor))
+}
+function drawHives(origin,visible,surface,onlyTree){
+  for(const hive of hives){
+    if(onlyTree!==undefined&&hive.tree!==onlyTree)continue
+    const top=hiveTop(hive,origin)
+    if(!visible(add3(top,[0,31,0]),34))continue
+    const ring=(y,r)=>Array.from({length:12},(_,i)=>
+      add3(top,[r*Math.cos(i*Math.PI/6),y,r*Math.sin(i*Math.PI/6)]))
+    let prev=ring(0,4)
+    for(const [y,r,color] of [[15,5,'#80502b'],[19,12,'#ffc460'],[24,15,'#eba037'],
+      [26,14,'#ad621e'],[31,18,'#ffb842'],[35,16,'#cf7822'],[37,15,'#a85b1e'],
+      [41,16,'#ffb842'],[46,12,'#e28a29'],[48,10,'#ad621e'],[53,0,'#ffb842']]){
+      const next=ring(y,r)
+      for(let i=0;i<12;i++){
+        const j=(i+1)%12
+        surface([prev[i],prev[j],next[j],next[i]],color)
+      }
+      prev=next
+    }
+    for(const [r,z,color] of [[6,18.3,'#894517'],[4.4,18.8,'#301d14']]){
+      surface(Array.from({length:12},(_,i)=>add3(top,[r*Math.cos(i*Math.PI/6),33+r*Math.sin(i*Math.PI/6),z])),color)
+    }
+  }
+}
+function hiveFlight(flowers,time,phase,door){
+  if(!door)return beeFlight(flowers,time,phase)
+  const t=(time+phase)%24
+  if(t<12)return beeFlight(flowers,t,0)
+  const home=beeFlight(flowers,0,0)
+  const u=Math.min(1,(t-12)/5,(24-t)/5)
+  const pos=mix3(home,door,u*u*(3-2*u))
+  const arc=Math.sin(Math.PI*u)**2
+  // Approach the entrance from the front and return along a different curve.
+  return add3(pos,[(t<18?24:-24)*arc,-18*arc,65*arc])
+}
 function meadowBeds(){
   const hash=n=>{const x=Math.sin(87.71*n+2.3)*43758.54;return x-Math.floor(x)}
   for(let i=0;i<620;i++){
@@ -634,6 +675,15 @@ function meadowBeds(){
     if(channel&&Math.abs(z-channel.center)<channel.width+48)continue
     flowerBeds.push({x,z,birth:.26+.46*hash(i*7+2),phase:hash(i*7+3)*6.28,
       color:['#fff9df','#ffbb42','#ff79a7','#b59aff','#f95452'][i%5]})
+  }
+  for(const hive of hives){
+    const [x,,z]=add3(grove[hive.tree],hive.anchor)
+    const distance=bed=>Math.hypot(bed.x-x,bed.z-z)
+    const nearby=flowerBeds.filter(b=>distance(b)<260&&b.z>z+30)
+    nearby.sort((a,b)=>distance(a)-distance(b)).slice(0,4).forEach((bed,i)=>{
+      bed.hive=hive
+      bed.departure=i*6+hive.tree
+    })
   }
 }
 // Each stop lasts three seconds, including a short pause for nectar.
@@ -653,9 +703,10 @@ function beeFlight(flowers,time,phase){
   const angle=phase+leg%4*2.4+t*2
   return [x+6*arc*Math.cos(angle),y-1.9-arc*(13+2*Math.sin(angle)),z+6*arc*Math.sin(angle)]
 }
-function drawBee(flowers,time,phase,surface){
-  const [x,y,z]=beeFlight(flowers,time,phase)
-  const ahead=beeFlight(flowers,time+.04,phase)
+function drawBee(flowers,time,phase,surface,door,visible){
+  const [x,y,z]=hiveFlight(flowers,time,phase,door)
+  if(!visible([x,y,z],7))return
+  const ahead=hiveFlight(flowers,time+.04,phase,door)
   const yaw=Math.atan2(ahead[2]-z,ahead[0]-x)
   const c=Math.cos(yaw),s=Math.sin(yaw)
   const point=(u,h,v)=>[x+c*u-s*v,y+h,z+s*u+c*v]
@@ -676,14 +727,18 @@ function drawBee(flowers,time,phase,surface){
     surface([wing(.8,0),wing(.5,3),wing(-1,4.4),wing(-2.5,3.8),wing(-2.4,2),wing(-.6,0)],'#def7ff')
   }
 }
-function drawFlowers(origin,eye,visible,surface,time){
+function drawFlowers(origin,eye,visible,paintFace,time){
   if(weather.thaw<=.26)return
   if(!flowerBeds.length)meadowBeds()
   const clamp=t=>Math.max(0,Math.min(1,t))
   for(const bed of flowerBeds){
     const x=bed.x-origin[0],z=bed.z-origin[2],y=290-origin[1]
-    if(weather.thaw<=bed.birth||Math.abs(x-eye[0])>350||Math.abs(z-eye[2])>350||!visible([x,y-9,z],55))continue
-    const flowers=bed.phase<1.6||bed.birth<.275?[]:null
+    if(weather.thaw<=bed.birth)continue
+    const inView=Math.abs(x-eye[0])<=350&&Math.abs(z-eye[2])<=350&&visible([x,y-9,z],55)
+    // A bee may be at its nest while its flowers are behind the camera.
+    if(!inView&&!bed.hive)continue
+    const surface=inView?paintFace:()=>{}
+    const flowers=bed.hive||bed.phase<1.6||bed.birth<.275?[]:null
     for(let i=0;i<4;i++){
       const a=bed.phase+i*2.4
       const u=x+i*7*Math.cos(a),v=z+i*7*Math.sin(a)
@@ -714,7 +769,10 @@ function drawFlowers(origin,eye,visible,surface,time){
       surface(Array.from({length:6},(_,j)=>petal(j*Math.PI/3,1.9,1.8)),'#ff912e')
       if(flowers)flowers.push({point:petal(0,0,1.8),bloom})
     }
-    if(flowers?.length)drawBee(flowers,time,bed.phase,surface)
+    if(flowers?.length){
+      const door=bed.hive&&add3(hiveTop(bed.hive,origin),[0,33,22])
+      drawBee(flowers,time,bed.departure??bed.phase,paintFace,door,visible)
+    }
   }
 }
 
@@ -910,6 +968,7 @@ function orchard(){
   function face(poly,color,lineWidth=0){
     queue.push({poly,color,lineWidth,z:poly.reduce((s,p)=>s+p[2],0)/poly.length})
   }
+  drawHives(grove[me.tree],()=>true,(poly,paint)=>face(poly.map(project),paint),me.tree)
   drawFlowers(grove[me.tree],[0,0,0],()=>true,(poly,paint)=>face(poly.map(project),paint),(state.now+performance.now()-state.received)/1000)
   for(const part of treeMesh){
     const poly=windMesh(part).map(project)
@@ -1420,6 +1479,7 @@ function drawFPV(){
       })
       if(!editing&&!window.chessTable?.playing)snowField(eye,origin,axes,visible,surface,frameTime/1000)
     }
+    drawHives(origin,visible,surface)
     drawFlowers(origin,eye,visible,surface,(state.now+frameTime-state.received)/1000)
     drawWaterfall(origin,surface,visible,frameTime)
     drawRiver(origin,surface,visible,frameTime)
