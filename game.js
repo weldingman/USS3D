@@ -306,6 +306,11 @@ function connect(){
       h.from=prev?[prev.x,prev.z]:[h.x,h.z]
     }
     state=data
+    if(Number.isFinite(data.thaw)&&data.thaw!==weather.thaw){
+      const snow=weather.snow
+      World.setThaw(data.thaw)
+      if(snow!==weather.snow)springPalette()
+    }
     while(snowTracks.length&&data.now-snowTracks[0][0]>=weather.coverMs)snowTracks.shift()
     for(const track of data.tracks||[])snowTracks.push([data.now,...track])
     state.received=performance.now()
@@ -407,11 +412,12 @@ function connect(){
       const action=me.body.diving?'Pinnale':'Sukeldu'
       el('dive').textContent=(touchUI?'':'Tühik · ')+action
       el('mode').textContent=me.body.x[1]>318?'VEE ALL':'JÕGI'
-      if(weather.winter){
+      if(weather.winter&&(!swimming.open||me.body.x[0]>=World.iceEdge)){
         el('mode').textContent=belowIce()?'JÄÄ ALL':'JÄÄAUK'
         el('hint').textContent=belowIce()?'Pinnale pääsed idas kose juures · uju mööda jõge paremale kaardiservale':'Kose juures on vaba vesi · '+action
       }else if(fpv)el('hint').textContent=(touchUI?'Uju kangiga':'WASD · uju')+' · Vool kannab läände'
     }
+    if(me.apple<0&&!me.flight)el('mode').textContent+=' · '+Math.round(-6+weather.thaw*20)+' °C'
     if(me.trailing)el('mode').textContent+=' · ÕUNAS '+me.trailing.cells.length+' LÜLI'
     if(me.exposed)el('mode').textContent+=' · VÄLJAS '+me.exposed.length+' LÜLI'
     if(state.hedgehogs?.some(h=>h.target===id)){
@@ -598,6 +604,77 @@ const mix3=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t)
 const add3=(a,b)=>a.map((v,i)=>v+b[i])
 const cross3=([a,b,c],[d,e,f])=>[b*f-c*e,c*d-a*f,a*e-b*d]
 const norm3=v=>v.map(n=>n/Math.hypot(...v))
+function blendSeason(cold,warm,t=1-weather.snow){
+  if(t<=0)return cold
+  if(t>=1)return warm
+  const rgb=[1,3,5].map(i=>{
+    const a=parseInt(cold.slice(i,i+2),16),b=parseInt(warm.slice(i,i+2),16)
+    return Math.round(a+(b-a)*t)
+  })
+  return 'rgb('+rgb.join(',')+')'
+}
+const frostLeaves=['#598497','#f5fbff','#c6e1ef','#86b0bd','#effbff','#4c7982']
+const springLeaves=['#126054','#10816a','#369556','#60b355','#218253','#1c7046']
+let leafPaint=frostLeaves
+function springPalette(){
+  leafPaint=frostLeaves.map((color,i)=>blendSeason(color,springLeaves[i]))
+  cliffMesh=null
+}
+
+// Stable meadow patches let every visitor see the same flowers open.
+const flowerBeds=[]
+function meadowBeds(){
+  const hash=n=>{const x=Math.sin(87.71*n+2.3)*43758.54;return x-Math.floor(x)}
+  for(let i=0;i<620;i++){
+    const x=270+(hash(i*7)-.5)*2100,z=425+(hash(i*7+1)-.5)*2100
+    if(Math.hypot(x-270,z-425)>1030)continue
+    if(grove.some(([a,,b])=>Math.hypot(x-a,z-b)<85))continue
+    if([World.rallyIsland,World.noticeBoard,World.chessBoard].some(([a,,b])=>Math.hypot(x-a,z-b)<170))continue
+    const channel=World.channelAt(x)
+    if(channel&&Math.abs(z-channel.center)<channel.width+48)continue
+    flowerBeds.push({x,z,birth:.26+.46*hash(i*7+2),phase:hash(i*7+3)*6.28,
+      color:['#fff9df','#ffbb42','#ff79a7','#b59aff','#f95452'][i%5]})
+  }
+}
+function drawFlowers(origin,eye,visible,surface,time){
+  if(weather.thaw<=.26)return
+  if(!flowerBeds.length)meadowBeds()
+  const clamp=t=>Math.max(0,Math.min(1,t))
+  for(const bed of flowerBeds){
+    const x=bed.x-origin[0],z=bed.z-origin[2],y=290-origin[1]
+    if(weather.thaw<=bed.birth||Math.abs(x-eye[0])>350||Math.abs(z-eye[2])>350||!visible([x,y-9,z],40))continue
+    for(let i=0;i<4;i++){
+      const a=bed.phase+i*2.4
+      const u=x+i*7*Math.cos(a),v=z+i*7*Math.sin(a)
+      const growth=clamp((weather.thaw-bed.birth-i*.018)/.20)
+      if(!growth)continue
+      const h=(16+5*Math.sin(a))*growth
+      const tip=u+growth*1.6*Math.sin(time*1.5+a),top=y-h
+      const side=(eye[0]-u)/Math.max(1,Math.hypot(eye[0]-u,eye[2]-v))
+      const front=(eye[2]-v)/Math.max(1,Math.hypot(eye[0]-u,eye[2]-v))
+      const stem=(xx,yy,r)=>[xx+r*front,yy,v-r*side]
+      surface([stem(u,y,-.55),stem(u,y,.55),stem(tip,top,.45),stem(tip,top,-.45)],'#397448')
+      for(const s of [-1,1])surface([stem(u,y-h*.18,0),stem(u,y-h*.42,s*3*growth),stem(u,y-h*.68,s*7*growth),stem(u,y-h*.36,s*1.1*growth)],s<0?'#62b451':'#97cd54')
+      const bloom=clamp((growth-.45)/.55)
+      if(!bloom)continue
+      const center=[tip,top,v]
+      const tilt=.45+.18*Math.sin(a)
+      const petal=(t,r,lift)=>{
+        const across=Math.sin(t)*r,along=Math.cos(t)*r
+        const reach=along*Math.cos(tilt)+lift*Math.sin(tilt)
+        return [tip+(reach*Math.cos(a)-across*Math.sin(a))*bloom,
+          top+(along*Math.sin(tilt)-lift*Math.cos(tilt))*bloom,
+          v+(reach*Math.sin(a)+across*Math.cos(a))*bloom]
+      }
+      for(let j=0;j<5;j++){
+        const t=a+j*Math.PI*2/5
+        surface([center,petal(t-.56,3,1),petal(t,5,1.4),petal(t+.56,3,1)],bed.color)
+      }
+      surface(Array.from({length:6},(_,j)=>petal(j*Math.PI/3,1.9,1.8)),'#ff912e')
+    }
+  }
+}
+
 const treeMesh=[],distantMesh=[]
 function branch(a,b,r,s){
   const axis=norm3(b.map((v,i)=>v-a[i]))
@@ -642,7 +719,7 @@ function makeTree(){
         const d=[cos(a)*34,random(-30,9),sin(a)*34],w=[-sin(a)*13,random(-9,9),cos(a)*13]
         const end=add3(c,d),m=mix3(c,end,.5)
         treeMesh.push({poly:[c,add3(m,w),end,m.map((x,i)=>x-w[i])],
-          leaf:random(weather.winter?['#598497','#f5fbff','#c6e1ef','#86b0bd','#effbff','#4c7982']:['#126054','#10816a','#369556','#60b355','#218253','#1c7046'])})
+          leaf:random([1,2,3,4,5,6])})
       }
     }
   }
@@ -790,10 +867,11 @@ function orchard(){
   function face(poly,color,lineWidth=0){
     queue.push({poly,color,lineWidth,z:poly.reduce((s,p)=>s+p[2],0)/poly.length})
   }
+  drawFlowers(grove[me.tree],[0,0,0],()=>true,(poly,paint)=>face(poly.map(project),paint),breezeTime)
   for(const part of treeMesh){
     const poly=windMesh(part).map(project)
     if(part.twig){face(poly,'#79503a',3);continue}
-    if(part.leaf){face(poly,part.leaf);continue}
+    if(part.leaf){face(poly,leafPaint[part.leaf-1]);continue}
     const [a,b,c]=poly
     const [nx,ny,nz]=norm3(cross3(b.map((x,i)=>x-a[i]),c.map((x,i)=>x-a[i])))
     if(nz<0)continue
@@ -1291,7 +1369,7 @@ function drawFPV(){
   const origin=originForTail(skin)
   if(submerged)drawRiverBed(eye,surface,visible,frameTime)
   else if(tree){
-    if(weather.winter){
+    if(weather.snow>0){
       drawSnowTracks(snowTracks,state.now+frameTime-state.received,origin,eye,visible,(poly,paint,layer)=>{
         const group=tracks[layer]??=new Map()
         if(!group.has(paint))group.set(paint,[])
@@ -1299,11 +1377,12 @@ function drawFPV(){
       })
       if(!editing&&!window.chessTable?.playing)snowField(eye,origin,axes,visible,surface,frameTime/1000)
     }
+    drawFlowers(origin,eye,visible,surface,frameTime/1000)
     drawWaterfall(origin,surface,visible,frameTime)
     drawRiver(origin,surface,visible,frameTime)
     drawBridges(origin,surface,visible,eye)
   }
-  if(tree&&(!weather.winter||submerged))drawFish(origin,surface,visible,eye,state.now+frameTime-state.received,submerged)
+  if(tree&&(!weather.winter||weather.thaw>.18||submerged))drawFish(origin,surface,visible,eye,state.now+frameTime-state.received,submerged)
   if(tree&&visible(delta3(World.noticeBoard,origin),185)){
     drawHedge(origin,surface,visible)
     drawBoard(origin,surface,eye)
@@ -1356,7 +1435,7 @@ function drawFPV(){
         for(const part of (distance>400?distantMesh:treeMesh)){
           if(part.twig||!visible(add3(part.center,shift),part.radius))continue
           const poly=windMesh(part,index).map(p=>add3(p,shift))
-          surface(poly,part.leaf||['#ad613a','#874427','#c77c46'][part.wood])
+          surface(poly,leafPaint[part.leaf-1]||['#ad613a','#874427','#c77c46'][part.wood])
         }
       }
       ends.forEach((n,slot)=>{
@@ -1397,7 +1476,7 @@ function drawFPV(){
         for(const part of distantMesh){
           if(part.twig||!visible(add3(part.center,shift).map(v=>v/10),part.radius/10+3))continue
           const poly=part.poly.map(point=>add3(point,shift).map((v,k)=>v/10+(k===1?2.8:0)))
-          surface(poly,part.leaf||['#ad613a','#874427','#c77c46'][part.wood])
+          surface(poly,leafPaint[part.leaf-1]||['#ad613a','#874427','#c77c46'][part.wood])
         }
       }
     }
@@ -1743,7 +1822,7 @@ function drawSnowTracks(tracks,now,origin,eye,visible,mark){
     const c=dx/length,s=dz/length
     const point=(along,across)=>[a+c*along-s*across,y,b+s*along+c*across]
     const r=1.3+4.1*Math.sqrt(fresh)
-    const shade=fresh
+    const shade=fresh*weather.snow
     const ink=(color,strength)=>color+Math.round(strength*shade).toString(16).padStart(2,'0')
     if(kind==='paw'){
       const pad=(along,across,w,h,layer)=>mark(Array.from({length:8},(_,j)=>{
@@ -1782,6 +1861,7 @@ function snowField(eye,origin,axes,visible,surface,time){
   const wrap=v=>v-420*Math.floor((v+210)/420)
   const [right,down]=axes
   for(const [a,b,c,k] of snowSeeds){
+    if(c>=Math.max(0,1-weather.thaw*3))continue
     const x=wrap(420*a+time*(5+k*3)+4*Math.sin(time+25*b)-eye[0]-origin[0])
     const y=wrap(420*b+time*(22+k*17)-eye[1]-origin[1])
     const z=wrap(420*c+3*Math.sin(time*.7+a*60)-eye[2]-origin[2])
@@ -1812,7 +1892,7 @@ function orchardSnow(ctx,time){
   const w=width/unit,h=height/unit
   ctx.save()
   ctx.fillStyle='#f3fcff'
-  for(let i=0;i<200;i++){
+  for(let i=0;i<200*(1-weather.thaw*3);i++){
     const [a,b,c,k]=snowSeeds[i]
     const x=((a+time*(6+4*k)/w)%1-.5)*w+5*Math.sin(time+30*b)
     const y=((b+time*(35+50*c)/h)%1-.5)*h
@@ -1828,14 +1908,14 @@ function drawMeadow(ctx,eye,axes,lens){
   const [right,down,forward]=axes
   const horizon=Math.max(-height/2,Math.min(height/2,-lens*forward[1]/Math.max(.0001,down[1])))
   const sky=ctx.createLinearGradient(0,-height/2,0,height/2)
-  sky.addColorStop(0,weather.winter?'#243957':'#101932')
-  sky.addColorStop(1,weather.winter?'#b3ccdf':'#426887')
+  sky.addColorStop(0,blendSeason('#243957','#387eb3'))
+  sky.addColorStop(1,blendSeason('#b3ccdf','#d3f4ff'))
   ctx.fillStyle=sky
   ctx.fillRect(-width/2,-height/2,width,height)
   const turf=ctx.createLinearGradient(0,horizon,0,height/2+1)
-  turf.addColorStop(0,weather.winter?'#b7d0df':'#365f57')
-  turf.addColorStop(.35,weather.winter?'#dbeaf3':'#204b43')
-  turf.addColorStop(1,weather.winter?'#aac6dd':'#0e342d')
+  turf.addColorStop(0,blendSeason('#b7d0df','#365f57'))
+  turf.addColorStop(.35,blendSeason('#dbeaf3','#204b43'))
+  turf.addColorStop(1,blendSeason('#aac6dd','#0e342d'))
   ctx.fillStyle=turf
   ctx.fillRect(-width/2,horizon,width,height/2-horizon)
   const hash=n=>{const x=Math.sin(n*17.53)*4391.42;return x-Math.floor(x)}
@@ -1849,7 +1929,12 @@ function drawMeadow(ctx,eye,axes,lens){
       const scale=lens/depth,u=dot3(rel,right)*scale,v=dot3(rel,down)*scale
       if(Math.abs(u)>width/2+15||Math.abs(v)>height/2+60)continue
       const h=scale*(2+hash(n+7)*4)
-      if(weather.winter){
+      if(weather.snow>0&&weather.snow<1&&hash(n+12)<.21){
+        const patch=h*(1.6+hash(n+9))*Math.sqrt(weather.snow)
+        ctx.fillStyle='rgba(233,247,255,'+(.82*Math.sin(Math.PI*weather.snow))+')'
+        ctx.beginPath();ctx.ellipse(u,v,patch,patch*.33,0,0,Math.PI*2);ctx.fill()
+      }
+      if(hash(n+19)<weather.snow){
         ctx.fillStyle=hash(n+3)>.5?'#edf8ff':'#97b6d18c'
         ctx.beginPath();ctx.ellipse(u,v,h*.64,h*.13,0,0,Math.PI*2);ctx.fill()
         continue
@@ -1883,7 +1968,7 @@ function buildCliff(){
       face([base[i],base[j],rim[j],rim[i]],shade)
       face([rim[i],rim[j],cap[j],cap[i]],i%2?'#477e61':'#59916a')
     }
-    face(cap,weather.winter?'#effaff':'#79ab68')
+    face(cap,blendSeason('#effaff','#79ab68'))
   }
   for(const [i,h] of [63,112,148,222,193,172,174,172,211,256,186,126,76].entries()){
     const u=(i-6)*39,d=Math.abs(i-6)<2?-46:-17+(i%3)*9
@@ -1971,8 +2056,8 @@ function drawBridges(origin,surface,visible,eye){
       quad(p(-W,a,-4),p(W,a,-4),p(W,b,-4),p(-W,b,-4),'#633c31')
       for(const side of [-1,1]){
         const u=side*W
-        if(weather.winter){
-          const drift=v=>u-side*(6+2*Math.cos(v*.14+side))
+        if(weather.snow>0){
+          const drift=v=>u-side*weather.snow*(6+2*Math.cos(v*.14+side))
           quad(p(u,a,.7),p(drift(a),a,.7),p(drift(b),b,.7),p(u,b,.7),'#ecf9ff')
         }
         quad(p(u,a),p(u,a,-4),p(u,b,-4),p(u,b),'#8f5432')
@@ -1989,7 +2074,7 @@ function drawBridges(origin,surface,visible,eye){
         const k=(j+1)%4
         quad(low[j],low[k],high[k],high[j],['#895032','#6a392a','#a66539','#78402a'][j])
       }
-      surface(high,weather.winter?'#f3fcff':'#ffcb7c')
+      surface(high,blendSeason('#f3fcff','#ffcb7c'))
     }
   }
 }
@@ -2015,7 +2100,7 @@ function drawFish(origin,surface,visible,eye,ms,under){
   for(let n=0;n<36;n++){
     const {pos,angle}=fishPose(n,time)
     const depth=pos[1]-290
-    if(!under&&depth>=13)continue
+    if(!under&&(depth>=13||weather.winter&&weather.thaw>0&&pos[0]<weather.edge))continue
     const [x,y,z]=delta3(pos,origin)
     if(Math.hypot(x-eye[0],z-eye[2])>(under?225:520))continue
     const level=under?y:289.5-origin[1]
@@ -2061,7 +2146,7 @@ function drawRiverBed(eye,surface,visible,ms){
       strip(side*.62,side*.83,354,318,'#256969')
       strip(side*.83,side,318,290,'#398f82')
     }
-    const ice=weather.winter&&x<=World.iceEdge
+    const ice=weather.winter&&x<=weather.edge
     strip(-1,1,290,290,ice?(i%2?'#91b9d1':'#a3ccdd'):weather.winter?'#aaf9f4':i%3?'#58c8cc':'#65d3ce')
     for(let j=0;j<5;j++){
       const f=.68*Math.sin(i*17+j*4),t=.5+.32*Math.sin(time*1.6+i+j*5)
@@ -2098,22 +2183,25 @@ function drawRiver(origin,surface,visible,ms){
   // Draw flat water before the depth-sorted animals, rocks and waterfall.
   const water=(poly,color)=>surface(poly,color,null,null,undefined,Infinity)
   const edges=[-1.09,-1,-.86,-.57,.57,.86,1,1.09]
-  const colors=weather.winter?['#f5fbff','#d6f5ff','#9ddbed','#6bb8d7','#9ddbed','#d6f5ff','#f5fbff']:['#86aa72','#77d3c4','#38aeb4','#248fa5','#38aeb4','#77d3c4','#86aa72']
+  const iceColors=['#f5fbff','#d6f5ff','#9ddbed','#6bb8d7','#9ddbed','#d6f5ff','#f5fbff']
+  const waterColors=['#86aa72','#77d3c4','#38aeb4','#248fa5','#38aeb4','#77d3c4','#86aa72']
   for(let i=0;i<end;i++){
     if(!visible(point(i,0),135))continue
+    const frozen=weather.winter&&sections[i][0]<=weather.edge
+    const colors=frozen?iceColors:waterColors
     for(let j=0;j<colors.length;j++){
       // Merge the channel into the pool without a strip of grass across its outlet.
       const band=Math.min(j,colors.length-1-j)
-      if(weather.winter?sections[i][0]>World.iceEdge:i+band<4)continue
+      if(weather.winter?i<4:i+band<4)continue
       const a=edges[j],b=edges[j+1]
       water([point(i,a),point(i+1,a),point(i+1,b),point(i,b)],colors[j])
     }
-    if(weather.winter&&sections[i][0]>World.iceEdge){
+    if(weather.winter&&i<4){
       water([point(i,-1),point(i+1,-1),point(i+1,1),point(i,1)],'#208fa8')
       const f=.55*Math.sin(ms*.002+i*3)
       water([point(i,f),point(i+1,f+.16),point(i+1,f+.24)],'#98f5ef')
     }
-    if(weather.winter&&sections[i][0]<=World.iceEdge){
+    if(frozen){
       const f=.48*Math.sin(i*7.37)
       water([point(i,f-.22),point(i+1,f+.12),point(i+1,f+.39)],i%2?'#92d3e6':'#81c7e1')
       if(i%4===0){
@@ -2133,10 +2221,10 @@ function drawRiver(origin,surface,visible,ms){
     for(let k=0;k<4;k++)surface([rim[k],rim[(k+1)%4],[x+1,y-r*.85,z]],['#667f81','#8ba392','#526a76','#465b64'][k])
     for(let k=-2;k<=2;k++){
       const u=x+9+k*2
-      surface([[u-1,y,z],[u+1,y,z],[u+k*2,y-10-5*Math.cos(k+i),z+side*2]],weather.winter?(k%2?'#f4fcff':'#8baabc'):(k%2?'#a1ca74':'#5e9d61'))
+      surface([[u-1,y,z],[u+1,y,z],[u+k*2,y-10-5*Math.cos(k+i),z+side*2]],k%2?blendSeason('#f4fcff','#a1ca74'):blendSeason('#8baabc','#5e9d61'))
     }
   }
-  if(weather.winter)return
+  if(weather.winter&&weather.thaw<=.18)return
   // Advect short, tapered highlights along the bends, faster in the centre.
   function drift(s,f){
     const i=Math.floor(s),t=s-i
@@ -2145,6 +2233,7 @@ function drawRiver(origin,surface,visible,ms){
   }
   for(let n=0;n<150;n++){
     const f=.78*Math.sin(n*5.31),s=(n*17.73+ms*.0028*(1-.38*Math.abs(f)))%(end-1)
+    if(weather.winter&&sections[Math.floor(s)][0]<=weather.edge)continue
     if(!visible(drift(s,f),38))continue
     const len=.36+.23*Math.cos(n*13)
     water([drift(s,f),drift(s+len*.6,f-.017),drift(s+len,f),drift(s+len*.6,f+.017)],
@@ -2161,7 +2250,7 @@ function orchardMap(axes,large=false){
   noStroke();fill('#091326e8');rect(-80,-80,160,160,14)
   const mapPoint=([x,,z])=>[(x-270)*.068,(z-425)*.068]
   stroke('#29475a');strokeWeight(1);noFill();circle(0,0,143)
-  noStroke();fill(weather.winter?'#a7def7':'#359eb5')
+  noStroke();fill(blendSeason('#a7def7','#359eb5'))
   beginShape()
   for(const [x,z,r] of riverSections)vertex(...mapPoint([x,0,z-r]))
   for(let i=riverSections.length-1;i>=0;i--){
@@ -2169,7 +2258,7 @@ function orchardMap(axes,large=false){
     vertex(...mapPoint([x,0,z+r]))
   }
   endShape(CLOSE)
-  noFill();stroke(weather.winter?'#f3fdff':'#87dfdf');strokeWeight(.8)
+  noFill();stroke(blendSeason('#f3fdff','#87dfdf'));strokeWeight(.8)
   beginShape()
   for(const [x,z] of riverSections)vertex(...mapPoint([x,0,z]))
   endShape()

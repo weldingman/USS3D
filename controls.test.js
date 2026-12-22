@@ -621,3 +621,26 @@ test('overlapping snow prints use opaque mask shades and fade without moving',t=
   assert.equal(result.blends.join(','),'screen,multiply,screen,screen,multiply,screen')
   assert.ok(result.spots[0].every((v,i)=>Math.abs(v-result.spots[1][i])<1e-9))
 })
+
+test('spring brings out leaves before flowers and winter clears the meadow again',t=>{
+  const {context}=setupControls()
+  t.after(()=>{players.clear();require('./world').setThaw(0)})
+  function meadow(thaw){
+    return vm.runInContext(`(()=>{
+      World.setThaw(${thaw})
+      springPalette()
+      const petals=[],plants=[]
+      drawFlowers([0,0,0],[0,255,0],()=>true,(poly,paint)=>{
+        plants.push(poly)
+        if(paint==='#ff912e')petals.push(poly)
+      },1)
+      return [plants.length,petals.length,leafPaint[0]]
+    })()`,context)
+  }
+  const winter=meadow(0),spring=meadow(.55),warm=meadow(1)
+  assert.equal(winter[0],0)
+  assert.ok(spring[0]>0&&warm[0]>spring[0])
+  assert.ok(warm[1]>spring[1])
+  assert.notEqual(winter[2],warm[2])
+  assert.deepEqual(meadow(0),winter)
+})

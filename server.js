@@ -384,7 +384,11 @@ function dismount(p){
   leave(p,true)
   p.body={ground:true,x:[origin[0]+forward[0]*125,290,origin[2]+forward[2]*125],n:[0,-1,0],forward}
 }
-const {iceEdge,channelAt,weather,riverAt,bridgeAt,bridgeHeight,bankLimits}=require('./world')
+const {setThaw,channelAt,weather,riverAt,bridgeAt,bridgeHeight,bankLimits}=require('./world')
+const seasonClock=require('./season')()
+function updateWeather(){
+  setThaw(seasonClock(players.size>0,Date.now()))
+}
 const glide=new WeakMap()
 function groundStep(p,walking){
   const [f,r]=walking?p.drive:[0,0],[a,,b]=p.body.forward
@@ -393,7 +397,7 @@ function groundStep(p,walking){
     // Stay below the ice and inside the sloping banks until back in open water.
     const current=channel.open?0:.32
     const depth=py-290
-    const minX=depth<34||!p.body.diving?iceEdge:-725
+    const minX=depth<34||!p.body.diving?Math.max(-725,weather.edge):-725
     const x=Math.max(minX,Math.min(1319,px+2.25*(a*f-b*r)+current*channel.dx))
     const {center,width}=channelAt(x)
     const limit=width*(1-.46*Math.min(1,depth/38))-.1
@@ -403,7 +407,7 @@ function groundStep(p,walking){
     if(!next&&!p.body.diving){delete p.body.iceSwim;delete p.body.diving}
     return false
   }
-  const flow=weather.winter?null:channel
+  const flow=weather.winter&&!channel?.open?null:channel
   const speed=2.25,drift=walking ? .6 : 1
   let dx=speed*(a*f-b*r),dz=speed*(b*f+a*r)
   if(weather.winter&&channel&&!channel.open){
@@ -483,7 +487,8 @@ function groundStep(p,walking){
     return false
   }
   delete p.body.bridge
-  const water=weather.winter?null:riverAt(u,v)
+  const nextWater=riverAt(u,v)
+  const water=weather.winter&&!nextWater?.open?null:nextWater
   if(!water)delete p.body.diving
   const bottom=water?.depth??0
   const target=p.body.diving?bottom:0
@@ -746,7 +751,8 @@ wss.on('connection',(ws,req)=>{
   const {id}=p
   const boardToken=require('node:crypto').randomUUID()
   sessions.set(boardToken,p)
-  ws.on('close',()=>sessions.delete(boardToken))
+  updateWeather()
+  ws.on('close',()=>{sessions.delete(boardToken);updateWeather()})
   ws.send(JSON.stringify({id,snowTracks:recentTracks(Date.now()),boardToken,boardPosts,boardInk}))
   ws.on('message',data=>{if(players.get(id)===p)command(p,data.toString())})
 })
@@ -935,7 +941,7 @@ function hunt(now,tracks){
     skirtHedge(h,x,z,speed,chessBoard)
     skirtHedge(h,x,z,speed,rallyIsland)
     keepOnBank(h)
-    if(tracks&&weather.winter)pawTrail(h,oldX,oldZ,tracks)
+    if(tracks&&weather.snow>0)pawTrail(h,oldX,oldZ,tracks)
     const hit=contact||closestFood(h,prey,now,true)
     if(!hit)continue
     h.chewUntil=now+360
@@ -1012,12 +1018,14 @@ function tick(){
     if(p.falling){drop(p);continue}
     if(p.body&&p.apple<0){
       const walking=p.walk>Date.now()
+      if(!weather.winter&&p.body.iceSwim)delete p.body.iceSwim
       if(weather.winter&&p.body.ground&&!p.body.bridge&&!p.body.iceSwim){
         // A saved swimmer must rejoin on top of the ice.
         delete p.body.diving
         if(p.body.x[1]>290)p.body.x[1]=290
       }
-      const drifting=weather.winter?(p.body.iceSwim||glide.has(p.body)):riverAt(p.body.x[0],p.body.x[2])
+      const channel=p.body.ground&&riverAt(p.body.x[0],p.body.x[2])
+      const drifting=channel?.open||p.body.iceSwim||glide.has(p.body)
       if(walking||p.body.ground&&!p.body.bridge&&drifting){
         const body=p.body,from=body.x
         for(let i=0;i<6;i++){
@@ -1039,7 +1047,7 @@ function tick(){
             break
           }
         }
-        if(weather.winter&&body.ground&&p.body===body&&!body.bridge&&from[1]===290){
+        if(weather.snow>0&&body.ground&&p.body===body&&!body.bridge&&from[1]===290){
           const [x,,z]=from,[u,,v]=body.x
           if(Math.hypot(u-x,v-z)>.1&&!(riverAt(x,z)&&riverAt(u,v))){
             tracks.push([Math.round(x),Math.round(z),Math.round(u),Math.round(v)])
@@ -1083,7 +1091,7 @@ function tick(){
     return {deadline:a.fallAt,seconds:Math.ceil(left/1000),progress:left*fallRate(a.eaten)/fallDelay}
   })
   const releaseOffsets=apples.slice(0,slots).map(a=>a.releaseOffset)
-  const msg=JSON.stringify({now,tracks,tableCars:tableFeed.read(players,now),rally:rally.tick(players,now),chess:chess.tick(players,now),releaseOffsets,timers,growth,hedgehogs,chunks,scraps:[...scraps.values()],players:snapshots,ages:apples.map(a=>a.detached?(Date.now()-a.detached)/1000:null),gone:apples.map(a=>[...a.gone])})
+  const msg=JSON.stringify({now,thaw:weather.thaw,tracks,tableCars:tableFeed.read(players,now),rally:rally.tick(players,now),chess:chess.tick(players,now),releaseOffsets,timers,growth,hedgehogs,chunks,scraps:[...scraps.values()],players:snapshots,ages:apples.map(a=>a.detached?(Date.now()-a.detached)/1000:null),gone:apples.map(a=>[...a.gone])})
   for(const ws of wss.clients)if(ws.readyState===1&&ws.bufferedAmount<65536)ws.send(msg)
 }
 function saveWorld(){
@@ -1110,6 +1118,7 @@ async function start(){
   server.listen(process.env.PORT||3000,()=>console.log('Port',server.address().port))
   let dirty=false
   const loop=setInterval(()=>{
+    updateWeather()
     if(players.size)dirty=true
     tick()
   },90)

@@ -34,7 +34,7 @@ const World=(()=>{
   const anchors=['-1,0,0','1,0,0','0,1,0']
   // The same cross sections define the shoreline, current and map silhouette.
   // X decreases downstream, from the plunge pool to the western meadow edge.
-  const weather={winter:true,coverMs:30000}
+  const weather={winter:true,coverMs:30000,thaw:0,snow:1}
   const riverSections=(()=>{
     const bends=[[1320,425,65],[1160,485,68],[980,660,81],[790,692,59],
       [580,566,73],[365,356,78],[210,352,56],[8,466,67],
@@ -56,6 +56,15 @@ const World=(()=>{
   // Interpolate the actual banks. Following the same fractional width keeps a
   // drifting swimmer in the channel even when a bend narrows.
   const iceEdge=riverSections[4][0]
+  // The ice retreats downstream one river section at a time.
+  weather.edge=iceEdge
+  function setThaw(value){
+    weather.thaw=Math.max(0,Math.min(1,value))
+    weather.snow=Math.max(0,1-weather.thaw/.75)
+    const melt=Math.max(0,Math.min(1,(weather.thaw-.18)/.62))
+    weather.winter=melt<1
+    weather.edge=riverSections[4+Math.floor((riverSections.length-5)*melt)][0]
+  }
   function channelAt(x){
     let lo=0,hi=riverSections.length-1
     if(x>riverSections[lo][0]||x<riverSections[hi][0])return null
@@ -77,7 +86,7 @@ const World=(()=>{
     const slope=channel.slope+channel.widen*f
     const speed=(1.03-.65*f*f)*Math.min(1,Math.max(0,(x+760)/75))
     const dx=-speed/Math.hypot(1,slope)
-    return {open:x>=iceEdge,dx,dz:dx*slope,depth:Math.min(49,(1-Math.abs(f))*width*2)}
+    return {open:!weather.winter||x>=weather.edge,dx,dz:dx*slope,depth:Math.min(49,(1-Math.abs(f))*width*2)}
   }
   const bridges=[{x:0,z:464},{x:890,z:690}]
   const bridgeWidth=32,bridgeLength=136
@@ -234,6 +243,6 @@ const joints=nodes.map(([x,y,z],i)=>{
     }
     if(x[1]>=290){x[1]=290;return {apple:-1}}
   }
-  return {iceEdge,channelAt,weather,bridges,bridgeWidth,bridgeLength,bridgeHeight,bridgeAt,bankLimits,riverAt,riverSections,bottomLayer,fruitRock,launchPoint,flightStep,grove,rallyIsland,nearRally,chessBoard,nearChess,nearBoard,hedge,noticeBoard,anchors,core,groundY,flightTime,landingTime,fruitCenter,onPeel,pickBlock,joints,radii,attach,crawl,bark,nodes,ends,points,cells,key,shape,dirs,route}
+  return {setThaw,iceEdge,channelAt,weather,bridges,bridgeWidth,bridgeLength,bridgeHeight,bridgeAt,bankLimits,riverAt,riverSections,bottomLayer,fruitRock,launchPoint,flightStep,grove,rallyIsland,nearRally,chessBoard,nearChess,nearBoard,hedge,noticeBoard,anchors,core,groundY,flightTime,landingTime,fruitCenter,onPeel,pickBlock,joints,radii,attach,crawl,bark,nodes,ends,points,cells,key,shape,dirs,route}
 })()
 if(typeof module!=='undefined')module.exports=World
