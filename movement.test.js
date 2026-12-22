@@ -183,29 +183,16 @@ function groundPlayer(id,x,z,forward){
   players.set(id,p)
   return p
 }
-test('head contact cuts a rival, grows the eater and leaves stationary food',()=>{
+test('crossing another tail leaves both worms and their scores intact',()=>{
   const {scraps}=require('./server')
-  const eater=groundPlayer(0,200,200,[1,0,0])
+  const p=groundPlayer(0,200,200,[1,0,0])
   const rival=groundPlayer(1,216,210,[0,0,1])
   tick()
-  command(eater,'m1000,0')
+  const tail=rival.links.map(link=>link.slice())
+  command(p,'m1000,0')
   tick()
-  assert.equal(eater.length,4)
-  assert.equal(eater.links.length,4)
-  assert.equal(eater.score,10)
-  assert.equal(rival.length,1)
-  assert.equal(scraps.size,1)
-  const tip=[...scraps.values()][0].links[0]
-  assert.deepEqual(tip,[216,290,195])
-  command(eater,'stop')
-  tick()
-  assert.equal(eater.length,4)
-  const collector=groundPlayer(2,221,177,[0,0,1])
-  tick()
-  command(collector,'m1000,0')
-  tick()
-  assert.equal(collector.length,4)
-  assert.equal(collector.score,10)
+  assert.deepEqual(rival.links,tail)
+  assert.deepEqual([p.length,rival.length,p.score,rival.score],[3,3,0,0])
   assert.equal(scraps.size,0)
   players.clear()
 })
@@ -223,40 +210,28 @@ test('a ground turn does not bite links that follow the head through its old pos
   assert.equal(scraps.size,0)
   players.clear()
 })
-test('self contact cuts but does not award growth, and cannot be triggered remotely',()=>{
+test('reversing into your own tail cannot cut it or earn points',()=>{
   const {scraps}=require('./server')
   const p=groundPlayer(0,200,200,[1,0,0])
   tick()
   command(p,'link:live:0:1:190,290,200')
-  assert.equal(p.length,3)
   command(p,'m-1000,0')
   tick()
-  assert.equal(p.score,10)
-  assert.equal(p.length,2)
-  assert.equal(p.links.length,2)
-  players.clear();scraps.clear()
+  assert.deepEqual([p.length,p.links.length,p.score],[3,3,0])
+  assert.equal(scraps.size,0)
+  players.clear()
 })
-test('a head-on pass transfers the entire tail and resets the shorter worm',()=>{
-  const {scraps}=require('./server')
+test('unequal worms pass head-on without a reset or transfer of points',()=>{
   const small=groundPlayer(1,225,200,[-1,0,0])
   const big=groundPlayer(0,200,200,[1,0,0])
-  small.name='Juss';small.score=90
+  small.score=90
   big.length=7;big.score=40
   tick()
-  command(small,'m1000,0');command(big,'m1000,0');tick()
-  assert.equal(big.length,10)
-  assert.equal(big.links.length,10)
-  assert.equal(big.score,70)
-  assert.equal(small.length,3)
-  assert.equal(small.links.length,3)
-  assert.equal(small.score,0)
-  assert.equal(small.name,'Juss')
-  assert.equal(small.node,0)
-  assert.equal(small.body,null)
-  assert.ok(small.safeUntil>Date.now())
-  assert.equal(scraps.size,0)
-  tick()
-  assert.equal(big.length,10)
+  command(small,'m1000,0');command(big,'m1000,0')
+  tick();tick()
+  assert.ok(big.body.x[0]>small.body.x[0])
+  assert.deepEqual([big.length,big.links.length,big.score],[7,7,40])
+  assert.deepEqual([small.length,small.links.length,small.score],[3,3,90])
   players.clear()
 })
 test('equal heads pass without cutting each other',()=>{
@@ -284,7 +259,7 @@ test('eating the central column detaches an apple with intact stem support',()=>
   players.clear()
 })
 
-test('biting the middle of a loose tail leaves two separate connected pieces',()=>{
+test('worms pass through loose tails without eating them',()=>{
   const {scraps}=require('./server')
   const p=groundPlayer(0,200,200,[1,0,0])
   const links=[190,195,200,205,210].map(z=>[212,290,z])
@@ -292,9 +267,8 @@ test('biting the middle of a loose tail leaves two separate connected pieces',()
   tick()
   command(p,'m1000,0')
   tick()
-  assert.deepEqual([...scraps.values()].map(s=>s.links).sort((a,b)=>a[0][2]-b[0][2]),
-    [links.slice(0,2),links.slice(3)])
-  assert.equal(p.length,4)
+  assert.deepEqual([...scraps.values()].map(s=>s.links),[links])
+  assert.deepEqual([p.length,p.score],[3,0])
   players.clear();scraps.clear()
 })
 
@@ -323,7 +297,7 @@ test('only the unsupported lower half falls when the last bridge is eaten',()=>{
   assert.equal(a.gone.size,0)
 })
 
-test('a vertical severed tail falls together, unfolds and can be eaten on the ground',()=>{
+test('a vertical severed tail unfolds on landing and remains after a worm crosses it',()=>{
   const {dropLinks,updateFalls,scraps}=require('./server')
   dropLinks('orchard',1,[[212,100,200],[212,108,200],[212,116,200]])
   const [piece]=scraps.values()
@@ -333,8 +307,8 @@ test('a vertical severed tail falls together, unfolds and can be eaten on the gr
   assert.deepEqual(piece.links,[[212,290,200],[220,290,200],[228,290,200]])
   const p=groundPlayer(0,200,200,[1,0,0])
   tick();command(p,'m1000,0');tick()
-  assert.equal(p.length,4)
-  assert.deepEqual([...scraps.values()][0].links,piece.links.slice(1))
+  assert.deepEqual([p.length,p.score],[3,0])
+  assert.deepEqual([...scraps.values()][0].links,[[212,290,200],[220,290,200],[228,290,200]])
   players.clear();scraps.clear()
 })
 

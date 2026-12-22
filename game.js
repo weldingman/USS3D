@@ -318,20 +318,6 @@ function connect(){
     window.chessTable?.sync()
     if(editing&&!canWrite(editing))closePaper()
     preview=flightPreview(me,state)
-    if(me.duel){
-      const {won,other,gain}=me.duel
-      const notice=el('duel')
-      notice.textContent=won?'Võitsid! '+other+' kaotas sulle '+gain+' lüli.':'Kaotasid mängijale '+other+'. Alustad uuesti 3 lüliga. Kaitse 2 s.'
-      notice.hidden=false
-      clearTimeout(notice.timer)
-      notice.timer=setTimeout(()=>notice.hidden=true,2800)
-      if(!won){
-        stopWalking()
-        drag=motion=climbBlend=targetBlock=null
-        lastLook=''
-        if(fpv)aimForward()
-      }
-    }
     if(me.hedgehogBite!==undefined){
       const notice=el('duel')
       notice.textContent=(me.hedgehogBite?'Siil hammustas! −'+me.hedgehogBite+' lüli':'Siil tabas sind!')+' · Kaitse 3 s'
@@ -401,7 +387,6 @@ function connect(){
       el('hint').textContent=fpv?'Liigu vastu õuna alumist plokki, et süüa · Tüvelt saad üles ronida':'B · liigu maapinnal ussi vaates'
     }
     if(i>=0)el('mode').textContent+=(state.ages[i]===null?' · KINNITUS '+World.anchors.filter(k=>!state.gone[i].includes(k)).length+'/3':flying(i)?' · KUKUB':' · MAAS')
-    if(fpv&&i<0)el('hint').textContent+=' · Saba söömiseks puuduta seda peaga'
     if(i>=0&&state.ages[i]===null)el('mode').textContent+=' · SÜDAMIK '+World.core.filter(k=>!state.gone[i].includes(k)).length+'/3'
     if(touchUI){
       el('eat').textContent='Hammusta'

@@ -515,116 +515,6 @@ function updateFalls(now){
     if(t===1)falls.delete(piece)
   }
 }
-// Sweep the head between snapshots. A ground step can cross several links.
-const lastHeads=new WeakMap()
-// Sweep both heads in relative coordinates so fast approaches cannot skip contact.
-function headContact(a,b){
-  const space=a.tailSpace
-  if(space!==b.tailSpace)return false
-  const inside=space.startsWith('inside'),skin=space.startsWith('skin')
-  const radius=inside?.44:skin?4.8:10
-  const maxStep=inside?1.5:skin?6:26
-  function start(p){
-    const prev=lastHeads.get(p)
-    if(prev?.space!==space||Math.hypot(...prev.to.map((v,i)=>v-p.tailHead[i]))>maxStep)return p.tailHead
-    return prev.to
-  }
-  const x=start(a),y=start(b)
-  const d=x.map((v,i)=>v-y[i])
-  const v=d.map((n,i)=>a.tailHead[i]-b.tailHead[i]-n)
-  const dot=(u,w)=>u.reduce((s,n,i)=>s+n*w[i],0)
-  const speed=dot(v,v)
-  if(!speed||dot(d,v)>=0)return false
-  const t=Math.max(0,Math.min(1,-dot(d,v)/speed))
-  return Math.hypot(...d.map((n,i)=>n+t*v[i]))<=radius
-}
-function resolveHeads(now){
-  const group=[...players.values()].filter(p=>!inFlight(p.body?.peel??p.apple))
-    .sort((a,b)=>b.length-a.length||a.id-b.id)
-  const blocked=new Set()
-  const lengths=group.map(p=>p.length)
-  for(const [i,winner] of group.entries()){
-    if(winner.safeUntil>now)continue
-    for(let j=i+1;j<group.length;j++){
-      const loser=group[j]
-      if(loser.safeUntil>now||!headContact(winner,loser))continue
-      blocked.add(winner)
-      blocked.add(loser)
-      if(lengths[i]===lengths[j])continue
-      const gain=loser.length
-      winner.length+=gain
-      winner.score+=10*gain
-      traceTail(winner)
-      winner.duel={won:true,other:loser.name,gain}
-      loser.duel={won:false,other:winner.name,gain}
-      leave(loser,true)
-      loser.score=0
-      loser.length=3
-      loser.last=0
-      loser.safeUntil=now+2000
-      delete loser.tailSpace
-      delete loser.look
-      delete loser.drive
-      delete loser.pos
-      traceTail(loser)
-    }
-  }
-  return blocked
-}
-function eatOnContact(p,blocked,now){
-  const before=lastHeads.get(p)
-  const space=p.tailSpace,to=p.tailHead
-  lastHeads.set(p,{space,to,links:p.links.slice()})
-  if(blocked.has(p)||p.safeUntil>now)return
-  if(!before||before.space!==space||inFlight(p.body?.peel??p.apple))return
-  const from=before.to,delta=to.map((v,k)=>v-from[k])
-  const distance=Math.hypot(...delta)
-  const inside=space.startsWith('inside'),skin=space.startsWith('skin')
-  if(distance<.001||distance>(inside?1.5:skin?6:26))return
-  const radius=inside?.4:skin?3.4:7.5
-  let hit=null
-  function scan(source,loose){
-    if(loose&&falls.has(source))return
-    if(!loose&&(blocked.has(source)||source.safeUntil>now))return
-    const trailing=source.trailing
-    const inside=trailing&&space==='inside'+trailing.apple
-    const outside=space==='orchard'&&source.exposed
-    if(!inside&&!outside&&(loose?source.space:source.tailSpace)!==space)return
-    const links=inside?trailing.cells:outside||source.links
-    for(let i=source===p?2:0;i<links.length;i++){
-      if(!inside&&insideLink(source,i))continue
-      const point=links[i]
-      // Sweep in the moving link's frame. A following link can reach the
-      // head's old position after the head has already moved away.
-      const start=source===p?before.links[i]:point
-      if(!start)continue
-      const a=start[0]-from[0],b=start[1]-from[1],c=start[2]-from[2]
-      if(source===p&&Math.hypot(a,b,c)<=radius)continue
-      const dx=delta[0]-(point[0]-start[0])
-      const dy=delta[1]-(point[1]-start[1])
-      const dz=delta[2]-(point[2]-start[2])
-      const approach=a*dx+b*dy+c*dz
-      const speed2=dx*dx+dy*dy+dz*dz
-      if(approach<0||speed2<1e-9)continue
-      const along=distance*approach/speed2
-      const t=Math.min(1,approach/speed2)
-      const gap=Math.hypot(a-t*dx,b-t*dy,c-t*dz)
-      if(gap>radius)continue
-      if(!hit||gap<hit.gap||gap===hit.gap&&along<hit.along)
-        hit={source,loose,i,gap,along}
-    }
-  }
-  for(const other of players.values())scan(other,false)
-  for(const piece of scraps.values())scan(piece,true)
-  if(!hit)return
-  const {source,loose,i}=hit
-  eatLink(space,source,loose,i)
-  if(source!==p){
-    p.length++
-    p.links.push((p.links.at(-1)||to).slice())
-  }
-  p.score+=10
-}
 function eatLink(space,source,loose,i){
   const color=loose?source.color:source.id
   if(source.trailing){
@@ -953,7 +843,7 @@ const fruitBlocks=cells.map(k=>{
 }).sort((a,b)=>b.y-a.y)
 function hunt(now){
   const prey=[...players.values()].filter(p=>(p.exposed||p.body?.ground&&!p.flight&&!p.falling)&&
-    !(p.safeUntil>now)&&!p.duel)
+    !(p.safeUntil>now))
   for(const [i,h] of hedgehogs.entries()){
     keepOnBank(h)
     const elapsed=h.hungerUpdated===null?0:Math.max(0,now-h.hungerUpdated)
@@ -1094,8 +984,7 @@ function tick(){
     }
   }
   for(const p of players.values())traceTail(p)
-  const now=Date.now(),blocked=resolveHeads(now)
-  for(const p of players.values())eatOnContact(p,blocked,now)
+  const now=Date.now()
   for(const p of players.values())if(p.apple>=0&&!inFlight(p.apple)){
     settle(p)
     swing(p,now)
@@ -1106,7 +995,7 @@ function tick(){
     if(p.hanging)p.launchVelocity=swings.get(player)?.velocity||[0,0,0]
     return {...p,trail:links.slice(0,5),links:links.map(v=>v.map(x=>Math.round(x*100)/100))}
   })
-  for(const p of players.values()){delete p.duel;delete p.hedgehogBite}
+  for(const p of players.values())delete p.hedgehogBite
   const chunks=apples.map(a=>a.chunks.map(({blocks,bottom,start})=>({blocks,bottom,age:(now-start)/1000})))
   const growth=apples.slice(0,slots).map(a=>{
     const ripe=a.detached?a.detached+growTime:a.reset
