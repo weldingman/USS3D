@@ -1270,7 +1270,10 @@ function drawFPV(){
   }
   const tags=[]
   const origin=originForTail(skin)
-  if(tree)drawWaterfall(origin,surface,visible,frameTime)
+  if(tree){
+    drawWaterfall(origin,surface,visible,frameTime)
+    drawRiver(origin,surface,visible,frameTime)
+  }
   if(tree&&visible(delta3(World.noticeBoard,origin),185)){
     drawHedge(origin,surface,visible)
     drawBoard(origin,surface,eye)
@@ -1685,7 +1688,7 @@ const falls=[1396,290,425]
 let cliffMesh
 function buildCliff(){
   const mesh=[]
-  const face=(points,paint)=>mesh.push({points,paint})
+  const face=(points,paint,depth)=>mesh.push({points,paint,depth})
   const ring=(u,h,d,w,r,n,phase=0)=>Array.from({length:n},(_,i)=>{
     const a=phase+i*2*Math.PI/n
     return [u+w*Math.cos(a),h,d+r*Math.sin(a)]
@@ -1729,7 +1732,7 @@ function buildCliff(){
     const outer=shore.map(([u,h,d])=>[u*(i+1)/4,h,55+(d-55)*(i+1)/4])
     for(let k=0;k<32;k++){
       const j=(k+1)%32
-      face([inner[k],outer[k],outer[j],inner[j]],paint)
+      face([inner[k],outer[k],outer[j],inner[j]],paint,Infinity)
     }
     inner=outer
   }
@@ -1741,7 +1744,7 @@ function drawWaterfall(origin,surface,visible,ms){
   const world=([u,h,d])=>[x-d,y-h,z+u]
   const face=(poly,paint)=>surface(poly.map(world),paint)
   cliffMesh??=buildCliff()
-  for(const part of cliffMesh)face(part.points,part.paint)
+  for(const part of cliffMesh)surface(part.points.map(world),part.paint,null,null,undefined,part.depth)
   const time=ms/1000
   // Water leaves the lip horizontally and accelerates as it falls.
   for(let i=0;i<12;i++){
@@ -1773,6 +1776,72 @@ function drawWaterfall(origin,surface,visible,ms){
   }
 }
 
+// The same cross sections define the shoreline, current and map silhouette.
+// X decreases downstream, from the plunge pool to the western meadow edge.
+const riverSections=(()=>{
+  const bends=[[1310,425,65],[1160,485,68],[980,660,81],[790,692,59],
+    [580,566,73],[365,356,78],[210,352,56],[8,466,67],
+    [-160,393,74],[-344,218,82],[-505,174,59],[-685,271,69],[-850,285,58]]
+  const sections=[]
+  for(let i=0;i<bends.length-1;i++){
+    const a=bends[Math.max(0,i-1)],b=bends[i],c=bends[i+1],d=bends[Math.min(i+2,bends.length-1)]
+    for(let j=0;j<8;j++){
+      const t=j/8
+      const [x,z,r]=b.map((v,k)=>v+.5*t*(c[k]-a[k]+t*(2*a[k]-5*v+4*c[k]-d[k]+t*(3*v-3*c[k]+d[k]-a[k]))))
+      const n=sections.length
+      sections.push([x,z,r+3*Math.sin(n*1.7)+2*Math.cos(n*.65)])
+    }
+  }
+  sections.push(bends[bends.length-1])
+  return sections
+})()
+
+function drawRiver(origin,surface,visible,ms){
+  const sections=riverSections,end=sections.length-1
+  const point=(i,f,h=.35)=>{
+    const [x,z,r]=sections[i]
+    return [x-origin[0],290-h-origin[1],z+r*f-origin[2]]
+  }
+  // Draw flat water before the depth-sorted animals, rocks and waterfall.
+  const water=(poly,color)=>surface(poly,color,null,null,undefined,Infinity)
+  const edges=[-1.09,-1,-.86,-.57,.57,.86,1,1.09]
+  const colors=['#86aa72','#77d3c4','#38aeb4','#248fa5','#38aeb4','#77d3c4','#86aa72']
+  for(let i=0;i<end;i++){
+    if(!visible(point(i,0),135))continue
+    for(let j=0;j<colors.length;j++){
+      // Merge the channel into the pool without a strip of grass across its outlet.
+      const band=Math.min(j,colors.length-1-j)
+      if(i+band<4)continue
+      const a=edges[j],b=edges[j+1]
+      water([point(i,a),point(i+1,a),point(i+1,b),point(i,b)],colors[j])
+    }
+    if(i<5||i%3)continue
+    const side=Math.sin(i*4)>0?1:-1
+    const [x,y,z]=point(i,side*1.02)
+    if(!visible([x,y,z],25))continue
+    const r=4+3*Math.cos(i)
+    const rim=[[x-r,y,z],[x,y,z-r],[x+r,y,z],[x,y,z+r]]
+    for(let k=0;k<4;k++)surface([rim[k],rim[(k+1)%4],[x+1,y-r*.85,z]],['#667f81','#8ba392','#526a76','#465b64'][k])
+    for(let k=-2;k<=2;k++){
+      const u=x+9+k*2
+      surface([[u-1,y,z],[u+1,y,z],[u+k*2,y-10-5*Math.cos(k+i),z+side*2]],k%2?'#a1ca74':'#5e9d61')
+    }
+  }
+  // Advect short, tapered highlights along the bends, faster in the centre.
+  function drift(s,f){
+    const i=Math.floor(s),t=s-i
+    const a=point(i,f),b=point(i+1,f)
+    return a.map((v,k)=>v+(b[k]-v)*t)
+  }
+  for(let n=0;n<150;n++){
+    const f=.78*Math.sin(n*5.31),s=(n*17.73+ms*.0028*(1-.38*Math.abs(f)))%(end-1)
+    if(!visible(drift(s,f),38))continue
+    const len=.36+.23*Math.cos(n*13)
+    water([drift(s,f),drift(s+len*.6,f-.017),drift(s+len,f),drift(s+len*.6,f+.017)],
+      n%4?'#64c8d0':'#b0f3eb')
+  }
+}
+
 // North is negative Z. The arrow shows the player's actual viewing direction.
 function orchardMap(axes,large=false){
   push()
@@ -1782,6 +1851,18 @@ function orchardMap(axes,large=false){
   noStroke();fill('#091326e8');rect(-80,-80,160,160,14)
   const mapPoint=([x,,z])=>[(x-270)*.068,(z-425)*.068]
   stroke('#29475a');strokeWeight(1);noFill();circle(0,0,143)
+  noStroke();fill('#359eb5')
+  beginShape()
+  for(const [x,z,r] of riverSections)vertex(...mapPoint([x,0,z-r]))
+  for(let i=riverSections.length-1;i>=0;i--){
+    const [x,z,r]=riverSections[i]
+    vertex(...mapPoint([x,0,z+r]))
+  }
+  endShape(CLOSE)
+  noFill();stroke('#87dfdf');strokeWeight(.8)
+  beginShape()
+  for(const [x,z] of riverSections)vertex(...mapPoint([x,0,z]))
+  endShape()
   textSize(11);textAlign(CENTER,CENTER)
   for(const [i,p] of grove.entries()){
     const [x,y]=mapPoint(p)
