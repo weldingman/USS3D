@@ -1270,6 +1270,7 @@ function drawFPV(){
   }
   const tags=[]
   const origin=originForTail(skin)
+  if(tree)drawWaterfall(origin,surface,visible,frameTime)
   if(tree&&visible(delta3(World.noticeBoard,origin),185)){
     drawHedge(origin,surface,visible)
     drawBoard(origin,surface,eye)
@@ -1679,6 +1680,99 @@ function drawMeadow(ctx,eye,axes,lens){
   }
 }
 
+// The cliff is beyond the eastern walking boundary. Its pool reaches the meadow.
+const falls=[1396,290,425]
+let cliffMesh
+function buildCliff(){
+  const mesh=[]
+  const face=(points,paint)=>mesh.push({points,paint})
+  const ring=(u,h,d,w,r,n,phase=0)=>Array.from({length:n},(_,i)=>{
+    const a=phase+i*2*Math.PI/n
+    return [u+w*Math.cos(a),h,d+r*Math.sin(a)]
+  })
+  function rock(u,d,h,w,r,seed){
+    const base=ring(u,-2,d,w,r,7,seed)
+    const rim=ring(u+3,h,d-4,w*.85,r*.86,7,seed)
+    const cap=ring(u+3,h+6,d-4,w*.71,r*.71,7,seed)
+    for(let i=0;i<7;i++){
+      const j=(i+1)%7
+      const shade=['#39475b','#55677a','#46596d','#293c52','#627687'][(i+seed)%5]
+      face([base[i],base[j],rim[j],rim[i]],shade)
+      face([rim[i],rim[j],cap[j],cap[i]],i%2?'#477e61':'#59916a')
+    }
+    face(cap,'#79ab68')
+  }
+  for(const [i,h] of [63,112,148,222,193,172,174,172,211,256,186,126,76].entries()){
+    const u=(i-6)*39,d=Math.abs(i-6)<2?-46:-17+(i%3)*9
+    rock(u,d,h,Math.abs(u)===78?22:34,44,i)
+    if(Math.abs(u)>90){
+      rock(u+8,37,h*.46,33,26,i+2)
+      if(i%2===0||i===3){
+        const height=45+i%4*11
+        for(let j=0;j<3;j++){
+          const base=ring(u,h+4+j*height*.22,d,26-5*j,22-4*j,6)
+          for(let k=0;k<6;k++)face([base[k],base[(k+1)%6],[u,h+height*(.64+j*.22),d]],
+            ['#14534f','#23705c','#398963'][(k+j)%3])
+        }
+      }
+    }
+  }
+  for(const side of [-1,1]){
+    rock(side*88,17,115+side*22,24,25,4)
+    rock(side*111,53,38,26,18,3)
+    rock(side*147,36,26,23,20,1)
+  }
+  // Non-overlapping bands avoid drawing the entire pond over the falling water.
+  const shore=ring(0,.6,55,157,117,32)
+  let inner=shore.map(()=>[0,.6,55])
+  for(const [i,paint] of ['#18768a','#238f9b','#39abb1','#71cdc3'].entries()){
+    const outer=shore.map(([u,h,d])=>[u*(i+1)/4,h,55+(d-55)*(i+1)/4])
+    for(let k=0;k<32;k++){
+      const j=(k+1)%32
+      face([inner[k],outer[k],outer[j],inner[j]],paint)
+    }
+    inner=outer
+  }
+  return mesh
+}
+function drawWaterfall(origin,surface,visible,ms){
+  const [x,y,z]=delta3(falls,origin)
+  if(!visible([x-35,y-135,z],355))return
+  const world=([u,h,d])=>[x-d,y-h,z+u]
+  const face=(poly,paint)=>surface(poly.map(world),paint)
+  cliffMesh??=buildCliff()
+  for(const part of cliffMesh)face(part.points,part.paint)
+  const time=ms/1000
+  // Water leaves the lip horizontally and accelerates as it falls.
+  for(let i=0;i<12;i++){
+    const u=(i-6)*10
+    const flow=(t,side)=>[(u+side)*(1+.09*t),179-177*t*t,-6+(54+4*Math.sin((i+side/10)*1.6))*t]
+    const paint=['#54c8e6','#9cecf4','#45b5db','#78dced','#b6f5f9'][i%5]
+    for(let j=0;j<6;j++){
+      const a=j/6,b=(j+1)/6
+      face([flow(a,0),flow(a,10),flow(b,10),flow(b,0)],paint)
+    }
+    const crest=8+3*Math.sin(time*5+i*4)
+    face([[u*1.1-2,1,62],[u*1.1,crest,58],[u*1.1+8,crest+2,57],[u*1.1+13,1,62]],'#bbf6fc')
+    for(let j=0;j<3;j++){
+      const a=(time*.76+i*.217+j/3)%1,b=Math.min(1,a+.07)
+      const glint=(t,s)=>{const p=flow(t,s);p[2]+=3;return p}
+      face([glint(a,2),glint(a,6),glint(b,7),glint(b,3)],'#e5fcff')
+    }
+  }
+  for(let i=0;i<48;i++){
+    const t=(time*(1.1+i%4*.19)+i*.371)%1
+    const u=65*Math.sin(i*17)+9*t*Math.cos(i),d=53+23*t+6*Math.cos(i*3)
+    const h=3+(i%3?25:72)*t*(1-t),r=(1-t)*(4+i%6)+.6
+    face([[u-r,h,d],[u,h+r,d],[u+r,h,d],[u,h-r,d]],i%3?'#e1ffff':'#9ce5ef')
+  }
+  for(let i=0;i<24;i++){
+    const u=110*Math.sin(i*5),d=89+34*Math.cos(i*7)+9*Math.sin(time+i)
+    const w=7+4*Math.sin(time*2+i)
+    face([[u-w,1,d],[u,1,d+2],[u+w,1,d],[u,1,d-2]],'#a1e9e5')
+  }
+}
+
 // North is negative Z. The arrow shows the player's actual viewing direction.
 function orchardMap(axes,large=false){
   push()
@@ -1710,6 +1804,12 @@ function orchardMap(axes,large=false){
       text('Nälg '+Math.round(h.hunger)+'%',u,v-9)
     }
   }
+  const [fx,fy]=mapPoint(falls)
+  noStroke();fill('#247e98');circle(fx-6,fy,13)
+  fill('#8eedff');rect(fx-10,fy-5,8,7,2)
+  fill('#e0ffff');rect(fx-9,fy-5,2,7);rect(fx-5,fy-5,1,6)
+  circle(fx-8,fy+2,4);circle(fx-4,fy+2,4)
+  if(large){textSize(7);fill('#c1f6ff');text('Kosk',fx-8,fy+12)}
   const [rx,ry]=mapPoint(World.rallyIsland)
   noStroke();fill('#286649');circle(rx,ry,19)
   for(let i=0;i<4;i++)for(let j=0;j<3;j++){
