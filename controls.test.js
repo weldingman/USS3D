@@ -468,3 +468,23 @@ test('FPV pieces have distinct profiles and every face belongs to its square fro
   }
   players.clear()
 })
+
+test('space toggles diving once per press and underwater scenery follows the river',t=>{
+  const {context,p,listeners}=setupControls()
+  t.after(()=>players.clear())
+  p.body.x=[790,290,692]
+  const space=repeat=>listeners.keydown({code:'Space',repeat,preventDefault(){}})
+  space(false)
+  space(true)
+  assert.equal(p.body.diving,true)
+  space(false)
+  assert.equal(p.body.diving,false)
+  const faces=vm.runInContext(`(()=>{
+    const faces=[]
+    drawRiverBed([790,311,692],poly=>faces.push(poly),()=>true,1234)
+    return faces
+  })()`,context)
+  assert.ok(faces.flat().every(p=>p.every(Number.isFinite)))
+  assert.ok(faces.some(poly=>poly.every(p=>p[1]===290)))
+  assert.ok(faces.some(poly=>poly.every(p=>p[1]===354)))
+})

@@ -384,9 +384,13 @@ function dismount(p){
   leave(p,true)
   p.body={ground:true,x:[origin[0]+forward[0]*125,290,origin[2]+forward[2]*125],n:[0,-1,0],forward}
 }
-function groundStep(p){
-  const [f,r]=p.drive,[a,,b]=p.body.forward
-  const x=p.body.x[0]+2.25*(a*f-b*r),z=p.body.x[2]+2.25*(b*f+a*r)
+const {riverAt}=require('./world')
+function groundStep(p,walking){
+  const [f,r]=walking?p.drive:[0,0],[a,,b]=p.body.forward
+  const [px,py,pz]=p.body.x,flow=riverAt(px,pz)
+  const speed=2.25,drift=walking ? .6 : 1
+  const x=px+speed*(a*f-b*r)+drift*(flow?.dx??0)
+  const z=pz+speed*(b*f+a*r)+drift*(flow?.dz??0)
   const [rx,,rz]=rallyIsland
   const gap=(u,v)=>Math.max(Math.abs(u-rx)-60,Math.abs(v-rz)-40)
   if(gap(x,z)<0&&gap(x,z)<gap(p.body.x[0],p.body.x[2]))return true
@@ -444,7 +448,15 @@ function groundStep(p){
     }
   }
   const scale=Math.min(1,1050/Math.hypot(x-270,z-425))
-  p.body.x=[270+(x-270)*scale,290,425+(z-425)*scale]
+  const u=270+(x-270)*scale,v=425+(z-425)*scale
+  const water=riverAt(u,v)
+  if(!water)delete p.body.diving
+  const bottom=water?.depth??0
+  const target=p.body.diving?bottom:0
+  const current=py-290
+  const rise=Math.max(-1.35,Math.min(1.35,target-current))
+  const depth=Math.max(0,Math.min(bottom,current+rise))
+  p.body.x=[u,290+depth,v]
   return false
 }
 const scraps=new Map()
@@ -659,6 +671,10 @@ function command(p,s){
   }
   if(inFlight(p.body?.peel??p.apple))return
   if(p.flight||p.falling&&p.body?.ground)return
+  if(s==='dive'){
+    if(p.body?.ground&&p.apple<0&&riverAt(p.body.x[0],p.body.x[2]))p.body.diving=!p.body.diving
+    return
+  }
   if(s==='release'){releaseSwing(p);return}
   if(p.hanging&&/^swing:-?\d{1,4},-?\d{1,4}$/.test(s)){
     const drive=s.slice(6).split(',').map(Number)
@@ -1027,10 +1043,11 @@ function tick(){
     if(p.flight){fly(p);continue}
     if(p.falling){drop(p);continue}
     if(p.body&&p.apple<0){
-      if(p.walk>Date.now()){
+      const walking=p.walk>Date.now()
+      if(walking||p.body.ground&&riverAt(p.body.x[0],p.body.x[2])){
         for(let i=0;i<6;i++){
           if(p.body.ground){
-            if(groundStep(p))break
+            if(groundStep(p,walking))break
             continue
           }
           const skin=p.body.peel!==undefined

@@ -1,5 +1,5 @@
 const el=id=>document.getElementById(id),arena=el('arena')
-const {grove,nodes,ends,points,cells,shape,key,dirs}=World
+const {grove,nodes,ends,points,cells,shape,key,dirs,riverSections}=World
 const colors=['#55ffb9','#58caff','#ffd45e','#c899ff','#ff8eb6','#a7ff53','#ff9845','#ffffff']
 let ws,id,me,state,unit,origin,cell,boardToken
 const paper=el('paper'),note=el('note'),feedback=el('feedback')
@@ -408,6 +408,14 @@ function connect(){
       if(!el('back').hidden)el('back').textContent=el('back').textContent.replace('E · ','')
       if(!flying(i))el('hint').textContent=fpv?'Liigu vasaku kangiga · Vaata paremal lohistades':inside?'Lohista õuna pööramiseks · FPV abil saad liikuda':'Lohista puud või puuduta õuna'
     }
+    const swimming=inRiver()
+    el('dive').hidden=!fpv||!swimming
+    if(swimming){
+      const action=me.body.diving?'Pinnale':'Sukeldu'
+      el('dive').textContent=(touchUI?'':'Tühik · ')+action
+      el('mode').textContent=me.body.x[1]>318?'VEE ALL':'JÕGI'
+      if(fpv)el('hint').textContent=(touchUI?'Uju kangiga':'WASD · uju')+' · Vool kannab läände'
+    }
     if(me.trailing)el('mode').textContent+=' · ÕUNAS '+me.trailing.cells.length+' LÜLI'
     if(me.exposed)el('mode').textContent+=' · VÄLJAS '+me.exposed.length+' LÜLI'
     if(state.hedgehogs?.some(h=>h.target===id)){
@@ -460,6 +468,10 @@ function releaseSwing(){
   stopWalking()
   send('release')
 }
+function inRiver(){
+  return me?.body?.ground&&!me.flight&&!me.falling&&me.apple<0&&World.riverAt(me.body.x[0],me.body.x[2])
+}
+el('dive').onclick=()=>{if(inRiver())send('dive')}
 el('eat').onclick=()=>{
   if(!targetBlock||me?.body?.peel===undefined)return
   stopWalking()
@@ -484,7 +496,8 @@ window.addEventListener('keydown',e=>{
   if(fpv&&me){
     if(e.code==='Space'){
       e.preventDefault()
-      if(!e.repeat&&me.body?.peel!==undefined)el('eat').click()
+      if(!e.repeat&&inRiver())send('dive')
+      else if(!e.repeat&&me.body?.peel!==undefined)el('eat').click()
       return
     }
     if(e.code==='KeyP'&&!e.repeat){
@@ -1240,7 +1253,9 @@ function drawFPV(){
   }
   const screen=p=>[lens*p[0]/p[2],lens*p[1]/p[2]]
   const queue=[]
+  const submerged=me.body?.ground&&eye[1]>290&&inRiver()
   function surface(poly,paint,edge,lettering,chessSquare,depth){
+    if(submerged&&poly.every(p=>p[1]<289))return
     const points=poly.map(camera),cut=[]
     for(let i=0;i<points.length;i++){
       const a=points[i],b=points[(i+1)%points.length]
@@ -1270,7 +1285,8 @@ function drawFPV(){
   }
   const tags=[]
   const origin=originForTail(skin)
-  if(tree){
+  if(submerged)drawRiverBed(eye,surface,visible,frameTime)
+  else if(tree){
     drawWaterfall(origin,surface,visible,frameTime)
     drawRiver(origin,surface,visible,frameTime)
   }
@@ -1378,8 +1394,12 @@ function drawFPV(){
   }
   const ctx=drawingContext
   ctx.save()
-  if(me.body?.ground)drawMeadow(ctx,eye,axes,lens)
+  if(submerged){
+    ctx.fillStyle='#10566b'
+    ctx.fillRect(-width/2,-height/2,width,height)
+  }else if(me.body?.ground)drawMeadow(ctx,eye,axes,lens)
   for(const item of queue.sort((a,b)=>b.z-a.z)){
+    if(submerged)ctx.globalAlpha=Math.max(.08,1-item.z/300)
     if(item.chessSquare!==undefined&&World.nearChess(me))window.chessTable.capture(item)
     ctx.beginPath()
     for(const p of item.poly)ctx.lineTo(...p)
@@ -1396,6 +1416,14 @@ function drawFPV(){
       if(!editing)drawBoardText(ctx,item.lettering,camera,screen,near)
       ctx.restore()
     }
+  }
+  if(submerged){
+    ctx.globalAlpha=1
+    const haze=ctx.createLinearGradient(0,-height/2,0,height/2)
+    haze.addColorStop(0,'#52d3ce36')
+    haze.addColorStop(1,'#032a4555')
+    ctx.fillStyle=haze
+    ctx.fillRect(-width/2,-height/2,width,height)
   }
   ctx.restore()
   if(editing)return
@@ -1420,7 +1448,7 @@ function drawFPV(){
   stroke('#62ffce');strokeWeight(2);circle(0,0,16);point(0,0)
   noStroke();fill('#091326df');rect(-124,height*.4-17,248,34,10)
   if(me.body?.ground&&!window.chessTable?.playing)orchardMap(axes)
-  fill('#ffffff');text(skin!==undefined?(targetBlock?(touchUI?'Hammusta':'Tühik · hammusta'):'Sihi õuna · R'):me.flight?'Lend':state.hedgehogs?.some(h=>h.target===id)?'Siil jälitab sind!':me.falling?'Kukud…':me.hanging?swingGuide():tree?(me.body.ground?(World.nearRally(me)?'Õunaralli · F':World.nearChess(me)?window.chessTable.hint():boardFace&&canWrite(boardFace.side)?'Klõpsa tahvlil':'Maapind'):me.body.limb<=3?'Tüvi':'Oks'):'↑  '+focus.label,0,height*.4)
+  fill('#ffffff');text(skin!==undefined?(targetBlock?(touchUI?'Hammusta':'Tühik · hammusta'):'Sihi õuna · R'):me.flight?'Lend':state.hedgehogs?.some(h=>h.target===id)?'Siil jälitab sind!':me.falling?'Kukud…':me.hanging?swingGuide():tree?(me.body.ground?(inRiver()?(me.body.diving?'↑ Pinnale':'↓ Sukeldu'):World.nearRally(me)?'Õunaralli · F':World.nearChess(me)?window.chessTable.hint():boardFace&&canWrite(boardFace.side)?'Klõpsa tahvlil':'Maapind'):me.body.limb<=3?'Tüvi':'Oks'):'↑  '+focus.label,0,height*.4)
 }
 
 // Local coordinates: snout along +X, height above the grass along +Y.
@@ -1776,25 +1804,39 @@ function drawWaterfall(origin,surface,visible,ms){
   }
 }
 
-// The same cross sections define the shoreline, current and map silhouette.
-// X decreases downstream, from the plunge pool to the western meadow edge.
-const riverSections=(()=>{
-  const bends=[[1310,425,65],[1160,485,68],[980,660,81],[790,692,59],
-    [580,566,73],[365,356,78],[210,352,56],[8,466,67],
-    [-160,393,74],[-344,218,82],[-505,174,59],[-685,271,69],[-850,285,58]]
-  const sections=[]
-  for(let i=0;i<bends.length-1;i++){
-    const a=bends[Math.max(0,i-1)],b=bends[i],c=bends[i+1],d=bends[Math.min(i+2,bends.length-1)]
-    for(let j=0;j<8;j++){
-      const t=j/8
-      const [x,z,r]=b.map((v,k)=>v+.5*t*(c[k]-a[k]+t*(2*a[k]-5*v+4*c[k]-d[k]+t*(3*v-3*c[k]+d[k]-a[k]))))
-      const n=sections.length
-      sections.push([x,z,r+3*Math.sin(n*1.7)+2*Math.cos(n*.65)])
+// The underwater camera looks up at the moving surface and down at a stony bed.
+function drawRiverBed(eye,surface,visible,ms){
+  const time=ms/1000
+  for(let i=0;i<riverSections.length-1;i++){
+    const [x,z,r]=riverSections[i],[u,v,w]=riverSections[i+1]
+    if(Math.abs(x-eye[0])>340||!visible([x,320,z],130))continue
+    const cross=(t,f,y)=>[x+(u-x)*t,y,z+(v-z)*t+f*(r+(w-r)*t)]
+    const strip=(a,b,y,h,paint)=>surface([cross(0,a,y),cross(1,a,y),cross(1,b,h),cross(0,b,h)],paint)
+    strip(-.62,.62,354,354,i%3?'#307b78':'#347f79')
+    for(const side of [-1,1]){
+      strip(side*.62,side*.83,354,318,'#256969')
+      strip(side*.83,side,318,290,'#398f82')
+    }
+    strip(-1,1,290,290,i%3?'#58c8cc':'#65d3ce')
+    for(let j=0;j<5;j++){
+      const f=.68*Math.sin(i*17+j*4),t=.5+.32*Math.sin(time*1.6+i+j*5)
+      const y=j%2?291:353
+      surface([cross(t-.15,f,y),cross(t,f-.05,y),cross(t+.17,f+.08,y),cross(t,f+.03,y)],j%2?'#b3f6e8':'#63aba0')
+    }
+    const [a,,b]=cross(.5,.46*Math.cos(i*13),354)
+    const rim=[[a-6,354,b],[a,354,b-4],[a+6,354,b],[a,354,b+4]]
+    for(let k=0;k<4;k++)surface([rim[k],rim[(k+1)%4],[a+1,349,b]],['#4a8d89','#589991','#236067','#2b7074'][k])
+    if(i%2)continue
+    for(let j=-2;j<=2;j++){
+      const q=b+j*2,h=15+6*Math.cos(i+j)
+      const tip=a-6+3*Math.sin(time*2+i+j*.4)
+      surface([[a-2,354,q-1],[a+2,354,q+1],[tip,354-h,q+j]],j%2?'#51bb87':'#279c78')
+      const phase=(time*.46+i*.19+j*.21+1)%1
+      const y=347-55*phase,p=a-12*phase+Math.sin(phase*12+j)*2
+      surface([[p-1,y,q],[p,y-1.3,q+1],[p+1,y,q],[p,y+1.3,q-1]],'#bcfff3aa')
     }
   }
-  sections.push(bends[bends.length-1])
-  return sections
-})()
+}
 
 function drawRiver(origin,surface,visible,ms){
   const sections=riverSections,end=sections.length-1

@@ -32,6 +32,45 @@ const World=(()=>{
   }
   const core=['0,2,0','0,3,0','0,4,0']
   const anchors=['-1,0,0','1,0,0','0,1,0']
+  // The same cross sections define the shoreline, current and map silhouette.
+  // X decreases downstream, from the plunge pool to the western meadow edge.
+  const riverSections=(()=>{
+    const bends=[[1310,425,65],[1160,485,68],[980,660,81],[790,692,59],
+      [580,566,73],[365,356,78],[210,352,56],[8,466,67],
+      [-160,393,74],[-344,218,82],[-505,174,59],[-685,271,69],[-850,285,58]]
+    const sections=[]
+    for(let i=0;i<bends.length-1;i++){
+      const a=bends[Math.max(0,i-1)],b=bends[i],c=bends[i+1],d=bends[Math.min(i+2,bends.length-1)]
+      for(let j=0;j<8;j++){
+        const t=j/8
+        const [x,z,r]=b.map((v,k)=>v+.5*t*(c[k]-a[k]+t*(2*a[k]-5*v+4*c[k]-d[k]+t*(3*v-3*c[k]+d[k]-a[k]))))
+        const n=sections.length
+        sections.push([x,z,r+3*Math.sin(n*1.7)+2*Math.cos(n*.65)])
+      }
+    }
+    sections.push(bends[bends.length-1])
+    return sections
+  })()
+
+  // Interpolate the actual banks. Following the same fractional width keeps a
+  // drifting swimmer in the channel even when a bend narrows.
+  function riverAt(x,z){
+    let lo=0,hi=riverSections.length-1
+    if(x>riverSections[lo][0]||x<riverSections[hi][0])return null
+    while(hi-lo>1){
+      const mid=(hi+lo)>>1
+      if(riverSections[mid][0]>=x)lo=mid
+      else hi=mid
+    }
+    const [a,b,r]=riverSections[lo],[c,d,s]=riverSections[hi]
+    const t=(x-a)/(c-a),width=r+(s-r)*t
+    const f=(z-b-(d-b)*t)/width
+    if(Math.abs(f)>=1)return null
+    const slope=(d-b+(s-r)*f)/(c-a)
+    const speed=(1.03-.65*f*f)*Math.min(1,Math.max(0,(x+760)/75))
+    const dx=-speed/Math.hypot(1,slope)
+    return {dx,dz:dx*slope,depth:Math.min(49,(1-Math.abs(f))*width*2)}
+  }
   const groundY=255
   const flightTime=i=>Math.sqrt(2*(groundY-fruitCenter(i)[1])/535)
   const landingTime=i=>flightTime(i)*1.36+.45
@@ -164,6 +203,6 @@ const joints=nodes.map(([x,y,z],i)=>{
     }
     if(x[1]>=290){x[1]=290;return {apple:-1}}
   }
-  return {bottomLayer,fruitRock,launchPoint,flightStep,grove,rallyIsland,nearRally,chessBoard,nearChess,nearBoard,hedge,noticeBoard,anchors,core,groundY,flightTime,landingTime,fruitCenter,onPeel,pickBlock,joints,radii,attach,crawl,bark,nodes,ends,points,cells,key,shape,dirs,route}
+  return {riverAt,riverSections,bottomLayer,fruitRock,launchPoint,flightStep,grove,rallyIsland,nearRally,chessBoard,nearChess,nearBoard,hedge,noticeBoard,anchors,core,groundY,flightTime,landingTime,fruitCenter,onPeel,pickBlock,joints,radii,attach,crawl,bark,nodes,ends,points,cells,key,shape,dirs,route}
 })()
 if(typeof module!=='undefined')module.exports=World

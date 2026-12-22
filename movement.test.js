@@ -867,3 +867,45 @@ test('the board hedge protects the worm and its trailing tail, around the entire
   }
   players.clear()
 })
+
+test('river carries an idle worm around bends, even when submerged',t=>{
+  const {riverAt}=require('./world')
+  const p=groundPlayer(0,1250,440,[1,0,0])
+  t.after(()=>players.clear())
+  p.safeUntil=Infinity
+  command(p,'dive')
+  for(let i=0;i<8;i++)tick()
+  assert.ok(p.body.x[0]<1250&&p.body.x[1]>318)
+  const [x,,z]=p.body.x
+  command(p,'m1000,0')
+  tick()
+  assert.ok(p.body.x[0]>x)
+  command(p,'stop')
+  for(let i=0;i<95;i++){
+    tick()
+    assert.ok(riverAt(p.body.x[0],p.body.x[2]))
+  }
+  assert.ok(p.body.x[2]>z+130)
+  assert.ok(p.body.x[1]>318)
+  command(p,'dive')
+  for(let i=0;i<8;i++)tick()
+  assert.equal(p.body.x[1],290)
+})
+test('swimming ashore surfaces the worm and disables diving on land',t=>{
+  const {riverAt}=require('./world')
+  const p=groundPlayer(0,790,692,[0,0,1])
+  t.after(()=>players.clear())
+  p.safeUntil=Infinity
+  command(p,'dive')
+  for(let i=0;i<7;i++)tick()
+  assert.ok(p.body.x[1]>318)
+  for(let i=0;i<10;i++){command(p,'m1000,0');tick()}
+  assert.equal(riverAt(p.body.x[0],p.body.x[2]),null)
+  assert.equal(p.body.x[1],290)
+  command(p,'stop')
+  command(p,'dive')
+  const pos=p.body.x.slice()
+  tick()
+  assert.deepEqual(p.body.x,pos)
+  assert.ok(!p.body.diving)
+})
