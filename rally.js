@@ -117,44 +117,39 @@ const Rally=(()=>{
     if(car.until<now)car.gas=car.steer=0
     advance(car,ms/1000,now)
   }
-  // Estimate the server time at which a local input will arrive from the
-  // last acknowledged input. Replay later changes, including key releases.
-  function localDriver(start,send){
-    let seq=0,offset,base,clock,pending=[]
-    function input(action,time){
-      pending.push({seq:++seq,action,time})
-      send('input:'+seq+':'+action)
+  // Both ends run the same fixed steps. Only the local clock advances the
+  // driver's car. The server replays the ordered controls for everyone else.
+  function replay(car,start,elapsed,action,record){
+    while(car.elapsed<elapsed&&!car.finish){
+      car.elapsed+=5
+      step(car,5,start+car.elapsed)
+      if(record)record(car,start+car.elapsed)
+      if(car.index>=size*laps){car.finish=car.elapsed;car.speed=0}
     }
-    function sync(car,stamp,time){
-      const ack=pending.find(e=>e.seq===car.seq)
-      if(ack){
-        offset=car.applied-ack.time
-        pending=pending.filter(e=>e.seq>car.seq)
+    if(action&&!car.finish)applyInput(car,action,start+car.elapsed,start)
+  }
+  function localDriver(start,send){
+    let car,origin,last=-Infinity
+    function sync(grid,stamp,time){
+      if(car)return
+      car={...grid,elapsed:0}
+      origin=time+start-stamp
+    }
+    function run(time,action=''){
+      if(car.finish)return
+      if(time<origin&&action&&!action.startsWith('drive:'))return
+      const elapsed=Math.max(0,Math.min(180000,Math.floor((time-origin)/5)*5))
+      replay(car,start,elapsed,action)
+      if(action||car.finish||car.elapsed-last>=80){
+        send('run:'+start+':'+car.elapsed+':'+action)
+        last=car.elapsed
       }
-      offset=Math.max(offset??-Infinity,stamp-time)
-      base=car
-      clock=stamp
     }
     function sample(time){
-      const car={...base}
-      let cursor=Math.max(clock,start)
-      const end=Math.min(clock+500,time+offset)
-      function run(to){
-        while(cursor<to){
-          const ms=Math.min(15,to-cursor)
-          cursor+=ms
-          step(car,ms,cursor)
-        }
-      }
-      for(const event of pending){
-        const at=Math.min(end,event.time+offset)
-        run(at)
-        applyInput(car,event.action,at,start)
-      }
-      run(end)
-      return car
+      run(time)
+      return {...car}
     }
-    return {start,input,sync,sample}
+    return {start,sync,sample,input:(action,time)=>run(time,action),now:time=>start+time-origin}
   }
   function race(near,practice=false){
     let cars=[],mode='',start=0,clock=0,ended=0
@@ -209,15 +204,27 @@ const Rally=(()=>{
         return
       }
       if(action==='start'&&mode==='multi'&&!start&&drivers.size>=2){start=now+3000;return}
-      const input=/^input:([1-9]\d{0,8}):(.+)$/.exec(action)
-      if(input){
-        if(!start||!['time','multi'].includes(mode)||Number(input[1])<=(car.seq||0))return
-        action=input[2]
+      const run=/^run:(\d{1,15}):(\d{1,6}):(boost|reset|drive:-?[01],-?[01]|)$/.exec(action)
+      if(run){
+        const elapsed=Number(run[2])
+        if(!start||Number(run[1])!==start||ended||car.finish||!['time','multi'].includes(mode)||
+          elapsed%5||elapsed>180000||elapsed>Math.max(0,now-start)||elapsed<(car.elapsed??0))return
+        if(now<start&&run[3]&&!run[3].startsWith('drive:'))return
+        car.elapsed??=0
+        replay(car,start,elapsed,run[3])
+        return
+      }
+      if(car.elapsed!==undefined)return
+      // Clients still running the previous bundle send numbered inputs.
+      const legacy=/^input:([1-9]\d{0,8}):(.+)$/.exec(action)
+      if(legacy){
+        if(!start||!['time','multi'].includes(mode)||Number(legacy[1])<=(car.seq||0))return
+        action=legacy[2]
       }
       if(!/^(?:boost|reset|drive:-?[01],-?[01])$/.test(action))return
-      if(input||(mode==='bots'&&action.startsWith('drive:')))simulate(now)
+      if(legacy||(mode==='bots'&&action.startsWith('drive:')))simulate(now)
       if(car.finish||ended)return
-      if(input){car.seq=Number(input[1]);car.applied=now}
+      if(legacy){car.seq=Number(legacy[1]);car.applied=now}
       applyInput(car,action,now,start)
     }
     function simulate(now){
@@ -227,7 +234,7 @@ const Rally=(()=>{
           const ms=Math.min(15,now-clock)
           clock+=ms
           for(const car of cars){
-            if(car.finish)continue
+            if(car.finish||car.elapsed!==undefined)continue
             step(car,ms,clock)
             if(lap){
               const elapsed=clock-lap.start
@@ -249,7 +256,7 @@ const Rally=(()=>{
           }
           for(let i=0;i<cars.length;i++)for(let j=0;j<i;j++){
             const a=cars[i],b=cars[j]
-            if(a.finish||b.finish)continue
+            if(a.finish||b.finish||a.elapsed!==undefined||b.elapsed!==undefined)continue
             const dx=a.x-b.x,dy=a.y-b.y,d=Math.hypot(dx,dy)
             if(d>=19||!d)continue
             const push=(19-d)/2/d

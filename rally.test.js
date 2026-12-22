@@ -284,41 +284,44 @@ test('spectators see all three local cars without entering a shared race',()=>{
   assert.equal(feed.read(players,4710),undefined)
 })
 
-for(const mode of ['time','multi'])test(mode+' handles turns and releases locally during network delay',()=>{
+for(const mode of ['time','multi'])test(mode+' stays local and replays the same three laps with delayed packets',()=>{
   const {act,read}=setup(),sent=[]
   act(0,mode)
   if(mode==='multi'){act(1,'multi');act(0,'start')}
   const local=Rally.localDriver(3100,msg=>sent.push(msg))
-  const mine=t=>read(t).cars[0]
-  local.sync(mine(3000),3000,3040)
-  local.input('drive:1,0',3040)
-  act(0,sent.shift(),3080)
-  const base=mine(3200)
-  local.sync(base,3200,3240)
-  const before=local.sample(3240)
-  local.input('drive:1,-1',3240)
-  const turn=local.sample(3256)
-  assert.ok(turn.a<before.a)
-  assert.equal(base.steer,0)
-  const stale=mine(3250)
-  local.input('drive:1,0',3270)
-  const released=local.sample(3270)
-  local.sync(stale,3250,3290)
-  assert.ok(Math.abs(local.sample(3290).a-released.a)<.001)
-  act(0,sent.shift(),3280)
-  const turning=mine(3300)
-  act(0,sent.shift(),3310)
-  local.sync(turning,3300,3340)
-  const stopped=local.sample(3340)
-  assert.equal(stopped.steer,0)
-  assert.equal(stopped.a,local.sample(3360).a)
-  const confirmed=mine(3350)
-  local.sync(confirmed,3350,3390)
-  assert.equal(local.sample(3390).a,confirmed.a)
-  assert.equal(confirmed.seq,3)
-  local.input('drive:1,1',3390)
-  assert.ok(local.sample(3406).a>confirmed.a)
-  local.input('boost',3406)
-  assert.equal(local.sample(3407).charge,0)
-  assert.equal(confirmed.charge,100)
+  const grid=read(3000).cars[0]
+  local.sync(grid,3000,100)
+  local.input('drive:1,0',100)
+  act(0,sent.shift(),3050)
+  assert.equal(local.sample(190).x,grid.x)
+  act(0,'run:3100:10000:boost',3100)
+  assert.equal(read(3100).cars[0].charge,100)
+  local.input('drive:1,-1',200)
+  const turn=local.sample(216)
+  assert.ok(turn.a<grid.a)
+  local.input('drive:1,0',216)
+  local.sync({...grid,x:0,a:8},3250,320)
+  assert.equal(local.sample(320).a,turn.a)
+  assert.ok(local.sample(320).x>grid.x)
+  let car
+  for(let time=350;time<120000;time+=45){
+    car=local.sample(time)
+    if(!car.finish){
+      const [x,y]=Rally.point(car.index+5)
+      const error=Math.sin(Math.atan2(y-car.y,x-car.x)-car.a)
+      local.input('drive:1,'+(Math.abs(error)<.12?0:Math.sign(error)),time)
+    }
+    const now=time+2900
+    if(time%315===35||car.finish){
+      for(const msg of sent.splice(0))act(0,msg,now)
+    }
+    const remote=read(now).cars[0]
+    if(car.finish){
+      assert.equal(remote.finish,car.finish)
+      assert.deepEqual([remote.x,remote.y,remote.a],[car.x,car.y,car.a])
+      break
+    }
+    local.sync(remote,now,time)
+  }
+  assert.ok(car.finish>0)
 })

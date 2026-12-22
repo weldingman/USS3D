@@ -295,7 +295,7 @@
       trial=practice.tick(new Map([[id,driver]]),performance.now())
       if(previousLap!==trial.lap)updateLaps(trial.lap)
     }
-    const race=trial||state.rally,now=trial?performance.now():state.now+performance.now()-received
+    const race=trial||state.rally,now=trial?performance.now():local?local.now(performance.now()):state.now+performance.now()-received
     ctx.drawImage(road,0,0,1000,600)
     if(practice&&ghost){
       const pos=Rally.ghostPose(ghost.frames,now-race.lap.start)
@@ -311,7 +311,7 @@
     for(const serverCar of race.cars){
       const own=local&&!trial&&serverCar.id===id
       const c=own?local.sample(performance.now()):serverCar
-      const old=(!own&&previous?.start===race.start&&!trial&&previous.cars.find(p=>p.id===c.id))||c
+      const old=(!own&&!trial&&c.id!==id&&previous?.start===race.start&&previous.cars.find(p=>p.id===c.id))||c
       const x=old.x+(c.x-old.x)*t,y=old.y+(c.y-old.y)*t
       car(ctx,x,y,old.a+Math.atan2(Math.sin(c.a-old.a),Math.cos(c.a-old.a))*t,c.paint||color(c.id),c.boostUntil>now&&!c.finish&&!race.ended,c.body)
       const label=c.id===id?'SINA':c.name
@@ -383,24 +383,28 @@
     const mine=cars.find(c=>c.id===id),live=race.start&&!race.ended
     if(!trial&&live&&mine?.setup&&!mine.finish&&(race.mode==='time'||race.mode==='multi')){
       const fresh=local?.start!==race.start
-      if(fresh)local=Rally.localDriver(race.start,action=>send('race:'+action))
-      local.sync(mine,now,received)
-      if(fresh)drive()
+      if(fresh){
+        local=Rally.localDriver(race.start,action=>send('race:'+action))
+        local.sync(mine,now,received)
+        drive()
+      }
     }else local=null
+    const display=local?local.sample(received):mine
+    const displayTime=local?local.now(received):now
     garage.hidden=!!live&&!practice
     boost.hidden=!live||!mine||!!mine.finish
     if(!boost.hidden){
-      const left=Math.max(0,mine.boostUntil-now)
-      const ready=mine.charge===100&&!left&&now>=race.start
+      const left=Math.max(0,display.boostUntil-displayTime)
+      const ready=display.charge===100&&!left&&displayTime>=race.start
       boost.disabled=!ready
       boost.classList.toggle('ready',ready)
-      boost.style.setProperty('--charge',(left?100*left/Rally.boostMs:mine.charge)+'%')
-      boost.textContent=left?'⚡ '+time(left):ready?'⚡ BOOST · 100%':'⚡ '+mine.charge+'%'
+      boost.style.setProperty('--charge',(left?100*left/Rally.boostMs:display.charge)+'%')
+      boost.textContent=left?'⚡ '+time(left):ready?'⚡ BOOST · 100%':'⚡ '+display.charge+'%'
     }
     const position=cars.indexOf(mine)+1
     el('raceStatus').textContent=practice?'Proovisõit · Ring '+race.lap.number+' · '+time(now-race.lap.start):race.ended?(cars[0]?.finish?'Võitis '+cars[0].name:'Aeg läbi'):
       mine?.finish?'Finiš · '+time(mine.finish):live?mine?
-      position+'. koht · Ring '+Math.max(1,Math.floor(mine.index/size)+1)+'/'+laps+' · '+time(Math.max(0,now-race.start)):'Pealtvaataja':
+      position+'. koht · Ring '+Math.max(1,Math.floor(display.index/size)+1)+'/'+laps+' · '+time(Math.max(0,displayTime-race.start)):'Pealtvaataja':
       race.mode==='multi'?'Stardis '+cars.length+'/8 · vaja vähemalt kahte':'Vali sõidurežiim'
     const key=JSON.stringify([race.mode,!!race.start,!!race.ended,cars.map(c=>[c.id,c.name,c.finish])])
     if(last===key)return
