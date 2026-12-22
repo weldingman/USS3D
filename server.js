@@ -2,6 +2,7 @@ const http = require('node:http')
 const fs = require('node:fs')
 const {WebSocketServer} = require('ws')
 const sessions=new Map()
+const tableFeed=require('./rally').tableFeed(require('./world').nearRally)
 const rally=require('./rally').race(require('./world').nearRally)
 const chessFile=__dirname+'/.chess.json'
 const chess=require('./chess-table')(data=>{
@@ -639,6 +640,8 @@ function eatLink(space,source,loose,i){
   }
 }
 function command(p,s){
+  if(s.startsWith('table:'))return tableFeed.update(p,s.slice(6))
+  if(s==='race:leave')tableFeed.update(p,'')
   if(s.startsWith('race:'))return rally.command(p,s.slice(5))
   if(s.startsWith('chess:'))return chess.command(p,s.slice(6))
   if(s==='look:off'){delete p.look;return}
@@ -1081,7 +1084,7 @@ function tick(){
     return {deadline:a.fallAt,seconds:Math.ceil(left/1000),progress:left*fallRate(a.eaten)/fallDelay}
   })
   const releaseOffsets=apples.slice(0,slots).map(a=>a.releaseOffset)
-  const msg=JSON.stringify({now,rally:rally.tick(players,now),chess:chess.tick(players,now),releaseOffsets,timers,growth,hedgehogs,chunks,scraps:[...scraps.values()],players:snapshots,ages:apples.map(a=>a.detached?(Date.now()-a.detached)/1000:null),gone:apples.map(a=>[...a.gone])})
+  const msg=JSON.stringify({now,tableCars:tableFeed.read(players,now),rally:rally.tick(players,now),chess:chess.tick(players,now),releaseOffsets,timers,growth,hedgehogs,chunks,scraps:[...scraps.values()],players:snapshots,ages:apples.map(a=>a.detached?(Date.now()-a.detached)/1000:null),gone:apples.map(a=>[...a.gone])})
   for(const ws of wss.clients)if(ws.readyState===1&&ws.bufferedAmount<65536)ws.send(msg)
 }
 function saveWorld(){

@@ -44,9 +44,20 @@
     applySetup()
   }
   let bots=null,localPlayers=null,hudAt=0
+  let sharing=false
+  function shareTable(){
+    if(bots&&!trial.ended){
+      send('table:'+Rally.tableFrame(trial.cars))
+      sharing=true
+    }else if(sharing){
+      send('table:')
+      sharing=false
+    }
+  }
   function leaveBots(){
     if(!bots)return
     bots=localPlayers=driver=trial=null
+    shareTable()
     last='';previous=current=null
   }
   function selectRace(code){
@@ -273,7 +284,7 @@
       const time=performance.now()
       trial=bots.tick(localPlayers,time)
       if(!trial.mode)leaveBots()
-      if(time>=hudAt||!bots){hudAt=time+80;sync()}
+      if(time>=hudAt||!bots){hudAt=time+80;shareTable();sync()}
       if(!dialog.open)return
     }
     if(practice){
@@ -351,7 +362,12 @@
     }
     button.onpointerup=button.onpointercancel=button.onlostpointercapture=()=>{held.delete(button.dataset.drive);drive()}
   }
+  let previousTable,currentTable
   function sync(){
+    if(currentTable!==state.tableCars){
+      previousTable=currentTable
+      currentTable=state.tableCars
+    }
     if(!dialog.open)return
     if(!World.nearRally(me)){dialog.close();return}
     const race=trial||state.rally,now=trial?performance.now():state.now
@@ -429,6 +445,10 @@
   let demoStart=null
   function tableCars(race,now){
     const live=race?.cars.length&&!race.ended
+    if(!live&&!trial&&currentTable){
+      const t=Math.max(0,Math.min(1,(now-state.received)/90))
+      return Rally.tableMotion(previousTable,currentTable,t)
+    }
     if(live||trial||!ghost){
       demoStart=null
       return live?race.cars:trial?.cars||null

@@ -217,6 +217,43 @@ const Rally=(()=>{
     }
     return {tick,command}
   }
-  return {path,size,angle,point,laps,race,tuning,ghostPose,chargeZones,chargeEdge,boostMs}
+  // The spectator feed carries only visual poses. No controls or race results.
+  function tableFrame(cars){
+    const poses=cars.map(({x,y,a})=>[Math.round(x*10),Math.round(y*10),Math.round(Math.atan2(Math.sin(a),Math.cos(a))*1000)])
+    return JSON.stringify([cars[0].body,cars[0].paint,...poses])
+  }
+  function tableFeed(near){
+    const feeds=new Map()
+    function update(p,data,now=Date.now()){
+      if(!data||!near(p)){feeds.delete(p);return}
+      if(now-feeds.get(p)?.time<40)return
+      let frame
+      try{frame=JSON.parse(data)}catch{return}
+      if(!Array.isArray(frame)||frame.length!==5)return
+      const [body,paint,...poses]=frame
+      if(!poses.every(v=>Array.isArray(v)&&v.length===3&&v.every(Number.isInteger)&&
+        v[0]>=0&&v[0]<=10000&&v[1]>=0&&v[1]<=6000&&Math.abs(v[2])<=3142))return
+      const setup=tuning({body,paint})
+      const cars=poses.map(([x,y,a],i)=>({id:i?-i:p.id,x:x/10,y:y/10,a:a/1000,
+        body:i?'rally':setup.body,paint:i?null:setup.paint}))
+      feeds.set(p,{time:now,cars})
+    }
+    function read(players,now){
+      for(const [p,f] of feeds){
+        if(now-f.time>1000||players.get(p.id)!==p||!near(p))feeds.delete(p)
+      }
+      return feeds.values().next().value?.cars
+    }
+    return {update,read}
+  }
+  function tableMotion(from,to,t){
+    if(!from||from[0].id!==to[0].id)return to
+    return to.map((c,i)=>{
+      const old=from[i],d=c.a-old.a
+      return {...c,x:old.x+(c.x-old.x)*t,y:old.y+(c.y-old.y)*t,
+        a:old.a+Math.atan2(Math.sin(d),Math.cos(d))*t}
+    })
+  }
+  return {tableFrame,tableFeed,tableMotion,path,size,angle,point,laps,race,tuning,ghostPose,chargeZones,chargeEdge,boostMs}
 })()
 if(typeof module!=='undefined')module.exports=Rally
