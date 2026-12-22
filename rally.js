@@ -101,6 +101,61 @@ const Rally=(()=>{
     const f=(ms-t)/(end-t)
     return {x:x+(u-x)*f,y:y+(v-y)*f,a:a+Math.atan2(Math.sin(b-a),Math.cos(b-a))*f}
   }
+  function applyInput(car,action,now,start){
+    if(action==='boost'&&start&&now>=start&&car.charge>=100&&now>=car.boostUntil){
+      car.charge=0
+      car.boostUntil=now+boostMs
+      car.speed=Math.max(0,car.speed)+65
+    }
+    if(action==='reset'&&start&&now>=start)place(car,car.index)
+    if(action.startsWith('drive:')){
+      ;[car.gas,car.steer]=action.slice(6).split(',').map(Number)
+      car.until=now+450
+    }
+  }
+  function step(car,ms,now){
+    if(car.until<now)car.gas=car.steer=0
+    advance(car,ms/1000,now)
+  }
+  // Estimate the server time at which a local input will arrive from the
+  // last acknowledged input. Replay later changes, including key releases.
+  function localDriver(start,send){
+    let seq=0,offset,base,clock,pending=[]
+    function input(action,time){
+      pending.push({seq:++seq,action,time})
+      send('input:'+seq+':'+action)
+    }
+    function sync(car,stamp,time){
+      const ack=pending.find(e=>e.seq===car.seq)
+      if(ack){
+        offset=car.applied-ack.time
+        pending=pending.filter(e=>e.seq>car.seq)
+      }
+      offset=Math.max(offset??-Infinity,stamp-time)
+      base=car
+      clock=stamp
+    }
+    function sample(time){
+      const car={...base}
+      let cursor=Math.max(clock,start)
+      const end=Math.min(clock+500,time+offset)
+      function run(to){
+        while(cursor<to){
+          const ms=Math.min(15,to-cursor)
+          cursor+=ms
+          step(car,ms,cursor)
+        }
+      }
+      for(const event of pending){
+        const at=Math.min(end,event.time+offset)
+        run(at)
+        applyInput(car,event.action,at,start)
+      }
+      run(end)
+      return car
+    }
+    return {start,input,sync,sample}
+  }
   function race(near,practice=false){
     let cars=[],mode='',start=0,clock=0,ended=0
     let lap=null,frames=[],interval=45
@@ -154,19 +209,16 @@ const Rally=(()=>{
         return
       }
       if(action==='start'&&mode==='multi'&&!start&&drivers.size>=2){start=now+3000;return}
-      // Integrate the old input up to the key event, even between broadcasts.
-      if(mode==='bots'&&action.startsWith('drive:'))simulate(now)
+      const input=/^input:([1-9]\d{0,8}):(.+)$/.exec(action)
+      if(input){
+        if(!start||!['time','multi'].includes(mode)||Number(input[1])<=(car.seq||0))return
+        action=input[2]
+      }
+      if(!/^(?:boost|reset|drive:-?[01],-?[01])$/.test(action))return
+      if(input||(mode==='bots'&&action.startsWith('drive:')))simulate(now)
       if(car.finish||ended)return
-      if(action==='boost'&&start&&now>=start&&car.charge>=100&&now>=car.boostUntil){
-        car.charge=0
-        car.boostUntil=now+boostMs
-        car.speed=Math.max(0,car.speed)+65
-      }
-      if(action==='reset'&&start&&now>=start)place(car,car.index)
-      if(/^drive:-?[01],-?[01]$/.test(action)){
-        ;[car.gas,car.steer]=action.slice(6).split(',').map(Number)
-        car.until=now+450
-      }
+      if(input){car.seq=Number(input[1]);car.applied=now}
+      applyInput(car,action,now,start)
     }
     function simulate(now){
       if(start&&!ended&&now>=start){
@@ -176,8 +228,7 @@ const Rally=(()=>{
           clock+=ms
           for(const car of cars){
             if(car.finish)continue
-            if(car.until<clock)car.gas=car.steer=0
-            advance(car,ms/1000,clock)
+            step(car,ms,clock)
             if(lap){
               const elapsed=clock-lap.start
               if(car.furthest>=lap.number*size){
@@ -212,8 +263,9 @@ const Rally=(()=>{
       for(const p of drivers.keys())if(players.get(p.id)!==p||!near(p))remove(p)
       if(ended&&now-ended>20000)clear()
       simulate(now)
-      return {mode,start,ended,...(practice?{lap}:{}),cars:cars.map(({id,name,x,y,a,index,finish,charge,boostUntil,setup,speed})=>
-        ({id,name,x,y,a,index,finish,charge,boostUntil,body:setup.body,paint:setup.paint,speed:Math.round(speed)}))}
+      return {mode,start,ended,...(practice?{lap}:{}),cars:cars.map(({id,name,x,y,a,index,finish,charge,boostUntil,setup,speed,slip,gas,steer,until,furthest,seq,applied})=>
+        ({id,name,x,y,a,index,finish,charge,boostUntil,body:setup.body,paint:setup.paint,speed:Math.round(speed),
+          ...(start&&(mode==='time'||mode==='multi')?{setup,speed,slip,gas,steer,until,furthest,seq,applied}:{})}))}
     }
     return {tick,command}
   }
@@ -254,6 +306,6 @@ const Rally=(()=>{
         a:old.a+Math.atan2(Math.sin(d),Math.cos(d))*t}
     })
   }
-  return {tableFrame,tableFeed,tableMotion,path,size,angle,point,laps,race,tuning,ghostPose,chargeZones,chargeEdge,boostMs}
+  return {localDriver,tableFrame,tableFeed,tableMotion,path,size,angle,point,laps,race,tuning,ghostPose,chargeZones,chargeEdge,boostMs}
 })()
 if(typeof module!=='undefined')module.exports=Rally

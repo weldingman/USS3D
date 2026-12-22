@@ -78,10 +78,13 @@
       sync()
     }
   }
+  let local=null
   function control(action){
     if(bots)return bots.command(driver,action,performance.now())
     if(practice)practice.command(driver,action,performance.now())
-    else send('race:'+action)
+    else if(local&&(action.startsWith('drive:')||action==='boost'||action==='reset')){
+      local.input(action,performance.now())
+    }else send('race:'+action)
   }
   function testDrive(){
     release()
@@ -305,8 +308,10 @@
       }
     }
     const t=Math.min(1,(performance.now()-received)/90)
-    for(const c of race.cars){
-      const old=(!trial&&previous?.start===race.start&&previous.cars.find(p=>p.id===c.id))||c
+    for(const serverCar of race.cars){
+      const own=local&&!trial&&serverCar.id===id
+      const c=own?local.sample(performance.now()):serverCar
+      const old=(!own&&previous?.start===race.start&&!trial&&previous.cars.find(p=>p.id===c.id))||c
       const x=old.x+(c.x-old.x)*t,y=old.y+(c.y-old.y)*t
       car(ctx,x,y,old.a+Math.atan2(Math.sin(c.a-old.a),Math.cos(c.a-old.a))*t,c.paint||color(c.id),c.boostUntil>now&&!c.finish&&!race.ended,c.body)
       const label=c.id===id?'SINA':c.name
@@ -376,6 +381,12 @@
     received=performance.now()
     const cars=race.cars.slice().sort((a,b)=>(a.finish||Infinity)-(b.finish||Infinity)||b.index-a.index)
     const mine=cars.find(c=>c.id===id),live=race.start&&!race.ended
+    if(!trial&&live&&mine?.setup&&!mine.finish&&(race.mode==='time'||race.mode==='multi')){
+      const fresh=local?.start!==race.start
+      if(fresh)local=Rally.localDriver(race.start,action=>send('race:'+action))
+      local.sync(mine,now,received)
+      if(fresh)drive()
+    }else local=null
     garage.hidden=!!live&&!practice
     boost.hidden=!live||!mine||!!mine.finish
     if(!boost.hidden){
@@ -431,6 +442,7 @@
     heartbeat=setInterval(()=>{if(held.size)drive()},160)
   }
   dialog.onclose=()=>{
+    local=null
     leaveBots()
     practice=driver=trial=null;dialog.classList.remove('testing')
     held.clear();clearInterval(heartbeat);cancelAnimationFrame(frame);send('race:leave')
