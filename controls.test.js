@@ -228,19 +228,6 @@ test('the orchard and FPV share growth sizing and show the old fruit below the n
   players.clear()
 })
 
-test('hedgehog hunger meter displays the percentage and proportional bar',()=>{
-  const {context}=setupControls()
-  const labels=[],bars=[]
-  context.ctx={save(){},restore(){},translate(){},scale(){},fillText(s){labels.push(s)},fillRect(x,y,w){bars.push(w)}}
-  vm.runInContext(`
-    state={received:performance.now(),hedgehogs:[{x:0,z:0,from:[0,0],hunger:75}]}
-    drawHunger(ctx,[0,0,0],p=>p)
-  `,context)
-  assert.deepEqual(labels,['Nälg 75%'])
-  assert.ok(Math.abs(bars.at(-1)-51)<1e-6)
-  players.clear()
-})
-
 test('fall timer formats remaining time, warns at ten seconds and hides after detachment',()=>{
   const {context}=setupControls()
   const widgets={fallTimer:{style:{}},fallBar:{style:{}},fallTime:{}}

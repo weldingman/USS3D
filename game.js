@@ -1037,7 +1037,6 @@ function orchard(){
   }
   ctx.restore()
   if(weather.winter)orchardSnow(ctx,breezeTime)
-  drawHunger(ctx,grove[me.tree],p=>Math.hypot(...p)<565?project(p):null,unit)
   drawFlightPreview(ctx,p=>project(delta3(p,grove[me.tree])),unit)
   for(const p of state.players.filter(p=>p.tree===me.tree&&(!p.body?.ground||p.flight)&&(p.apple<0||p.hanging||flying(p.apple))).sort((a,b)=>(a.id===id)-(b.id===id))){
     const a=screen[p.node],b=screen[p.path[0]]||a
@@ -1624,10 +1623,6 @@ function drawFPV(){
   }
   ctx.restore()
   if(editing)return
-  if(tree)drawHunger(ctx,origin,p=>{
-    const v=camera(p)
-    return v[2]>near&&v[2]<510?screen(v):null
-  })
   if(preview){
     const origin=World.launchPoint(me.apple,[0,0,0],rock(me.apple))
     drawFlightPreview(ctx,p=>{
@@ -1701,27 +1696,6 @@ let hogMesh
 function hogPosition(h,origin){
   const t=Math.min(1,(performance.now()-state.received)/90)
   return delta3([h.from[0]+(h.x-h.from[0])*t,290,h.from[1]+(h.z-h.from[1])*t],origin)
-}
-function drawHunger(ctx,origin,project,zoom=1){
-  for(const h of state.hedgehogs||[]){
-    const point=project(add3(hogPosition(h,origin),[0,-49,0]))
-    if(!point)continue
-    ctx.save()
-    ctx.translate(point[0],point[1])
-    ctx.scale(1/zoom,1/zoom)
-    ctx.fillStyle='#071326e8'
-    ctx.fillRect(-39,-24,78,25)
-    ctx.fillStyle='#fff5de'
-    ctx.font='bold 11px sans-serif'
-    ctx.textAlign='center'
-    ctx.textBaseline='middle'
-    ctx.fillText('Nälg '+Math.round(h.hunger)+'%',0,-15)
-    ctx.fillStyle='#394555'
-    ctx.fillRect(-34,-7,68,4)
-    ctx.fillStyle=h.hunger>75?'#ff7461':h.hunger>50?'#ffcb59':'#68e0a4'
-    ctx.fillRect(-34,-7,.68*h.hunger,4)
-    ctx.restore()
-  }
 }
 let boardPosts=[]
 function drawBoardText(ctx,{x,y,z,side},camera,screen,near){
@@ -2388,10 +2362,6 @@ function orchardMap(axes,large=false){
     fill(h.target===id?'#ff5257':'#ffc069')
     circle(u,v,8)
     if(h.target===id){noFill();stroke('#ff8670');circle(u,v,13)}
-    if(large){
-      noStroke();fill('#fff5de');textSize(6)
-      text('Nälg '+Math.round(h.hunger)+'%',u,v-9)
-    }
   }
   const [fx,fy]=mapPoint(falls)
   noStroke();fill('#247e98');circle(fx-6,fy,13)
