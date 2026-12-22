@@ -43,12 +43,38 @@
     el('carPaint').value=best.setup.paint
     applySetup()
   }
+  let bots=null,localPlayers=null,hudAt=0
+  function leaveBots(){
+    if(!bots)return
+    bots=localPlayers=driver=trial=null
+    last='';previous=current=null
+  }
+  function selectRace(code){
+    if(code==='bots')held.clear()
+    else release()
+    if(code==='reset'){control(code);return}
+    leaveBots()
+    if(code==='bots'){
+      driver={id,name:me.name}
+      localPlayers=new Map([[id,driver]])
+      bots=Rally.race(()=>true)
+      last='';previous=current=null
+    }
+    tune()
+    control(code)
+    if(bots){
+      trial=bots.tick(localPlayers,performance.now())
+      sync()
+    }
+  }
   function control(action){
+    if(bots)return bots.command(driver,action,performance.now())
     if(practice)practice.command(driver,action,performance.now())
     else send('race:'+action)
   }
   function testDrive(){
     release()
+    leaveBots()
     if(practice){
       practice=driver=trial=null
     }else{
@@ -241,37 +267,21 @@
     g.font='bold 14px monospace';g.fillStyle='#94edcc';g.fillText('3 RINGI   •   TÖÖLAUA KARIKAS',0,27)
     g.restore()
   }
-  let gas=0,steer=0
-  const poses=new Map()
-  function botRacePose(c,race,now){
-    const last=poses.get(c.id)
-    const start=Math.max(race.start,state.now)
-    const end=Math.min(now,start+180)
-    const target=Rally.predict(c,start,end,gas,steer)
-    let pose=target
-    if(last&&last.start===race.start&&end>=last.time&&end-last.time<150){
-      pose=Rally.predict(last.pose,last.time,end,gas,steer)
-      // Blend server corrections (including contact) without delaying controls.
-      const k=1-Math.exp(-(end-last.time)/55)
-      if(Math.hypot(target.x-pose.x,target.y-pose.y)>45)pose=target
-      else{
-        for(const key of ['x','y','speed','slip'])pose[key]+=(target[key]-pose[key])*k
-        const delta=target.a-pose.a
-        pose.a+=Math.atan2(Math.sin(delta),Math.cos(delta))*k
-        pose.boostUntil=c.boostUntil
-      }
-    }
-    poses.set(c.id,{start:race.start,time:end,pose})
-    return pose
-  }
   function paint(){
     if(!dialog.open)return
+    if(bots){
+      const time=performance.now()
+      trial=bots.tick(localPlayers,time)
+      if(!trial.mode)leaveBots()
+      if(time>=hudAt||!bots){hudAt=time+80;sync()}
+      if(!dialog.open)return
+    }
     if(practice){
       const previousLap=trial.lap
       trial=practice.tick(new Map([[id,driver]]),performance.now())
       if(previousLap!==trial.lap)updateLaps(trial.lap)
     }
-    const race=trial||state.rally,now=practice?performance.now():state.now+performance.now()-received
+    const race=trial||state.rally,now=trial?performance.now():state.now+performance.now()-received
     ctx.drawImage(road,0,0,1000,600)
     if(practice&&ghost){
       const pos=Rally.ghostPose(ghost.frames,now-race.lap.start)
@@ -285,13 +295,9 @@
     }
     const t=Math.min(1,(performance.now()-received)/90)
     for(const c of race.cars){
-      const old=(!practice&&previous?.start===race.start&&previous.cars.find(p=>p.id===c.id))||c
-      const predict=race.mode==='bots'&&c.setup&&!race.ended&&!c.finish&&now>=race.start
-      const {x,y,a}=predict?botRacePose(c,race,now):{
-        x:old.x+(c.x-old.x)*t,y:old.y+(c.y-old.y)*t,
-        a:old.a+Math.atan2(Math.sin(c.a-old.a),Math.cos(c.a-old.a))*t
-      }
-      car(ctx,x,y,a,c.paint||color(c.id),c.boostUntil>now&&!c.finish&&!race.ended,c.body)
+      const old=(!trial&&previous?.start===race.start&&previous.cars.find(p=>p.id===c.id))||c
+      const x=old.x+(c.x-old.x)*t,y=old.y+(c.y-old.y)*t
+      car(ctx,x,y,old.a+Math.atan2(Math.sin(c.a-old.a),Math.cos(c.a-old.a))*t,c.paint||color(c.id),c.boostUntil>now&&!c.finish&&!race.ended,c.body)
       const label=c.id===id?'SINA':c.name
       ctx.font='bold 14px Arial';ctx.textAlign='center'
       const w=ctx.measureText(label).width+14
@@ -311,19 +317,21 @@
   }
   function drive(){
     const key=(a,b)=>held.has(a)||held.has(b)?1:0
-    gas=key('KeyW','ArrowUp')-key('KeyS','ArrowDown')
-    steer=key('KeyD','ArrowRight')-key('KeyA','ArrowLeft')
+    const gas=key('KeyW','ArrowUp')-key('KeyS','ArrowDown')
+    const steer=key('KeyD','ArrowRight')-key('KeyA','ArrowLeft')
     control('drive:'+gas+','+steer)
   }
   function release(){held.clear();if(dialog.open)drive()}
-  dialog.onkeydown=dialog.onkeyup=e=>{
+  // Replacing a focused ranking button can move keyboard focus to the document.
+  function raceKey(e){
+    if(!dialog.open)return
     e.stopPropagation()
     if(e.code==='Space'&&!boost.hidden){
       e.preventDefault()
       if(e.type==='keydown'&&!e.repeat&&!boost.disabled)boost.click()
       return
     }
-    if(!practice&&!garage.hidden&&garage.contains(e.target))return
+    if(!practice&&!garage.hidden&&garage.contains(e.target)&&!held.has(e.code))return
     if(e.code==='KeyR'&&e.type==='keydown'&&!e.repeat)control('reset')
     if(!/^(Arrow(Up|Down|Left|Right)|Key[WASD])$/.test(e.code))return
     e.preventDefault()
@@ -332,13 +340,16 @@
     else held.delete(e.code)
     drive()
   }
+  window.addEventListener('keydown',raceKey,true)
+  window.addEventListener('keyup',raceKey,true)
   window.addEventListener('blur',release)
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)release()})
   for(const button of dialog.querySelectorAll('[data-drive]')){
     button.onpointerdown=e=>{
       e.preventDefault();button.setPointerCapture(e.pointerId)
       held.add(button.dataset.drive);drive()
     }
-    button.onlostpointercapture=()=>{held.delete(button.dataset.drive);drive()}
+    button.onpointerup=button.onpointercancel=button.onlostpointercapture=()=>{held.delete(button.dataset.drive);drive()}
   }
   function sync(){
     if(!dialog.open)return
@@ -362,7 +373,7 @@
     const position=cars.indexOf(mine)+1
     el('raceStatus').textContent=practice?'Proovisõit · Ring '+race.lap.number+' · '+time(now-race.lap.start):race.ended?(cars[0]?.finish?'Võitis '+cars[0].name:'Aeg läbi'):
       mine?.finish?'Finiš · '+time(mine.finish):live?mine?
-      position+'. koht · Ring '+Math.max(1,Math.floor(mine.index/size)+1)+'/'+laps+' · '+time(Math.max(0,state.now-race.start)):'Pealtvaataja':
+      position+'. koht · Ring '+Math.max(1,Math.floor(mine.index/size)+1)+'/'+laps+' · '+time(Math.max(0,now-race.start)):'Pealtvaataja':
       race.mode==='multi'?'Stardis '+cars.length+'/8 · vaja vähemalt kahte':'Vali sõidurežiim'
     const key=JSON.stringify([race.mode,!!race.start,!!race.ended,cars.map(c=>[c.id,c.name,c.finish])])
     if(last===key)return
@@ -378,7 +389,7 @@
     }
     const action=(title,code)=>{
       const b=document.createElement('button')
-      b.textContent=title;b.onclick=()=>{release();if(code!=='reset')tune();control(code)}
+      b.textContent=title;b.onclick=()=>selectRace(code)
       actions.append(b)
     }
     if(!race.mode||race.ended){
@@ -400,11 +411,11 @@
     stopWalking()
     if(freeMouse){freeMouse=false;mouseMode()}
     last='';current=null
-    poses.clear()
     dialog.showModal();sync();paint()
     heartbeat=setInterval(()=>{if(held.size)drive()},160)
   }
   dialog.onclose=()=>{
+    leaveBots()
     practice=driver=trial=null;dialog.classList.remove('testing')
     held.clear();clearInterval(heartbeat);cancelAnimationFrame(frame);send('race:leave')
   }

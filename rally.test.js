@@ -242,10 +242,9 @@ test('bot race responds on the next frame and keeps a tap between broadcasts',()
   act(0,'bots')
   act(0,'drive:1,0',3100)
   const car=read(3370).cars[0]
-  const frame=Rally.predict(car,3370,3386,1,1)
-  assert.ok(frame.a>car.a)
-  assert.ok(Rally.predict(car,3370,3386,1,-1).a<car.a)
-  act(0,'drive:1,1',3380)
+  act(0,'drive:1,1',3370)
+  const frame=read(3386)
+  assert.ok(frame.cars[0].a>car.a)
   act(0,'drive:1,0',3410)
   const after=read(3460).cars[0]
   assert.ok(after.a>car.a)

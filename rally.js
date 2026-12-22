@@ -212,21 +212,11 @@ const Rally=(()=>{
       for(const p of drivers.keys())if(players.get(p.id)!==p||!near(p))remove(p)
       if(ended&&now-ended>20000)clear()
       simulate(now)
-      return {mode,start,ended,...(practice?{lap}:{}),cars:cars.map(({id,name,x,y,a,index,finish,charge,boostUntil,setup,speed,slip,furthest})=>
-        ({id,name,x,y,a,index,finish,charge,boostUntil,body:setup.body,paint:setup.paint,speed:Math.round(speed),...(mode==='bots'?{setup,slip,furthest}:{})}))}
+      return {mode,start,ended,...(practice?{lap}:{}),cars:cars.map(({id,name,x,y,a,index,finish,charge,boostUntil,setup,speed})=>
+        ({id,name,x,y,a,index,finish,charge,boostUntil,body:setup.body,paint:setup.paint,speed:Math.round(speed)}))}
     }
     return {tick,command}
   }
-  function predict(car,from,to,gas,steer){
-    const copy={...car,gas,steer}
-    const end=Math.min(to,from+180)
-    while(from<end){
-      const ms=Math.min(15,end-from)
-      from+=ms
-      advance(copy,ms/1000,from)
-    }
-    return copy
-  }
-  return {path,size,angle,point,laps,race,predict,tuning,ghostPose,chargeZones,chargeEdge,boostMs}
+  return {path,size,angle,point,laps,race,tuning,ghostPose,chargeZones,chargeEdge,boostMs}
 })()
 if(typeof module!=='undefined')module.exports=Rally
