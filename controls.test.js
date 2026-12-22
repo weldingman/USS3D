@@ -470,6 +470,9 @@ test('FPV pieces have distinct profiles and every face belongs to its square fro
 })
 
 test('space toggles diving once per press and underwater scenery follows the river',t=>{
+  const {weather}=require('./world')
+  weather.winter=false
+  t.after(()=>{weather.winter=true})
   const {context,p,listeners}=setupControls()
   t.after(()=>players.clear())
   p.body.x=[790,290,692]
@@ -523,4 +526,23 @@ test('only shallow fish show through the surface, fading as they descend',t=>{
   assert.ok(parseInt(shallow[0].slice(-2),16)>parseInt(fading[0].slice(-2),16))
   assert.equal(hidden.length,0)
   assert.ok(submerged.length>0)
+})
+
+test('winter hides diving, freezes the surface and moves snow above the meadow',t=>{
+  const {context,p,listeners}=setupControls()
+  t.after(()=>players.clear())
+  p.body.x=[790,290,692]
+  listeners.keydown({code:'Space',preventDefault(){}})
+  assert.ok(!p.body.diving)
+  assert.ok(vm.runInContext('onIce()&&!inRiver()',context))
+  const render=ms=>vm.runInContext(`(()=>{
+    const ice=[],snow=[]
+    drawRiver([0,0,0],(poly,color)=>ice.push([poly,color]),()=>true,${ms})
+    snowField([790,262,692],[0,0,0],[[1,0,0],[0,1,0],[0,0,1]],()=>true,poly=>snow.push(poly),${ms}/1000)
+    return {ice,snow}
+  })()`,context)
+  const a=render(100),b=render(600)
+  assert.deepEqual(a.ice,b.ice)
+  assert.ok(a.snow.length>0&&a.snow.flat().every(p=>p.every(Number.isFinite)&&p[1]<=290))
+  assert.notDeepEqual(a.snow,b.snow)
 })

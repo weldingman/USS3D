@@ -843,6 +843,9 @@ test('the board hedge protects the worm and its trailing tail, around the entire
 })
 
 test('river carries an idle worm around bends, even when submerged',t=>{
+  const {weather}=require('./world')
+  weather.winter=false
+  t.after(()=>{weather.winter=true})
   const {riverAt}=require('./world')
   const p=groundPlayer(0,1250,440,[1,0,0])
   t.after(()=>players.clear())
@@ -866,6 +869,9 @@ test('river carries an idle worm around bends, even when submerged',t=>{
   assert.equal(p.body.x[1],290)
 })
 test('swimming ashore surfaces the worm and disables diving on land',t=>{
+  const {weather}=require('./world')
+  weather.winter=false
+  t.after(()=>{weather.winter=true})
   const {riverAt}=require('./world')
   const p=groundPlayer(0,790,692,[0,0,1])
   t.after(()=>players.clear())
@@ -885,6 +891,9 @@ test('swimming ashore surfaces the worm and disables diving on land',t=>{
 })
 
 test('both bridges carry a dry worm across while swimmers drift underneath',t=>{
+  const {weather}=require('./world')
+  weather.winter=false
+  t.after(()=>{weather.winter=true})
   const {bridges,bridgeLength,riverAt}=require('./world')
   assert.equal(bridges.length,2)
   t.after(()=>players.clear())
@@ -930,4 +939,31 @@ test('hedgehogs stay on dry banks and ignore swimming worms',t=>{
     assert.ok(!riverAt(h.x,h.z))
     assert.ok(!riverAt(h.x+31*Math.cos(h.angle),h.z+31*Math.sin(h.angle)))
   }
+})
+
+test('ice supports returning swimmers, blocks dives and slows a sliding worm to rest',t=>{
+  const {weather,riverAt}=require('./world')
+  assert.equal(weather.winter,true)
+  const p=groundPlayer(0,790,692,[1,0,0])
+  t.after(()=>players.clear())
+  p.safeUntil=Infinity
+  p.body.diving=true
+  p.body.x[1]=339
+  tick()
+  assert.deepEqual(p.body.x,[790,290,692])
+  command(p,'dive')
+  tick()
+  assert.ok(!p.body.diving)
+  assert.deepEqual(p.body.x,[790,290,692])
+  command(p,'m1000,0');tick()
+  const x=p.body.x[0]
+  command(p,'stop');tick()
+  assert.ok(p.body.x[0]>x)
+  for(let i=0;i<8;i++)tick()
+  const end=p.body.x.slice()
+  assert.ok(riverAt(end[0],end[2]))
+  assert.equal(end[1],290)
+  assert.equal(end[2],692)
+  tick()
+  assert.deepEqual(p.body.x,end)
 })

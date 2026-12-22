@@ -384,13 +384,25 @@ function dismount(p){
   leave(p,true)
   p.body={ground:true,x:[origin[0]+forward[0]*125,290,origin[2]+forward[2]*125],n:[0,-1,0],forward}
 }
-const {riverAt,bridgeAt,bridgeHeight,bankLimits}=require('./world')
+const {weather,riverAt,bridgeAt,bridgeHeight,bankLimits}=require('./world')
+const glide=new WeakMap()
 function groundStep(p,walking){
   const [f,r]=walking?p.drive:[0,0],[a,,b]=p.body.forward
-  const [px,py,pz]=p.body.x,flow=p.body.bridge?null:riverAt(px,pz)
+  const [px,py,pz]=p.body.x,channel=p.body.bridge?null:riverAt(px,pz)
+  const flow=weather.winter?null:channel
   const speed=2.25,drift=walking ? .6 : 1
-  const x=px+speed*(a*f-b*r)+drift*(flow?.dx??0)
-  const z=pz+speed*(b*f+a*r)+drift*(flow?.dz??0)
+  let dx=speed*(a*f-b*r),dz=speed*(b*f+a*r)
+  if(weather.winter&&channel){
+    if(!walking){
+      const last=glide.get(p.body)
+      if(!last)return true
+      dx=last[0]*.89;dz=last[1]*.89
+    }
+    if(Math.hypot(dx,dz)>.08)glide.set(p.body,[dx,dz])
+    else glide.delete(p.body)
+  }else glide.delete(p.body)
+  const x=px+dx+drift*(flow?.dx??0)
+  const z=pz+dz+drift*(flow?.dz??0)
   const [rx,,rz]=rallyIsland
   const gap=(u,v)=>Math.max(Math.abs(u-rx)-60,Math.abs(v-rz)-40)
   if(gap(x,z)<0&&gap(x,z)<gap(p.body.x[0],p.body.x[2]))return true
@@ -451,13 +463,13 @@ function groundStep(p,walking){
   const u=270+(x-270)*scale,v=425+(z-425)*scale
   // Swimmers keep their depth under the span. Only a dry approach boards it.
   const bridge=bridgeAt(u,v)
-  if(bridge&&(p.body.bridge||!flow&&Math.abs(v-bridge.z)>100)){
+  if(bridge&&(p.body.bridge||!channel&&Math.abs(v-bridge.z)>100)){
     p.body.bridge=true
     p.body.x=[u,290-bridgeHeight(v-bridge.z),v]
     return false
   }
   delete p.body.bridge
-  const water=riverAt(u,v)
+  const water=weather.winter?null:riverAt(u,v)
   if(!water)delete p.body.diving
   const bottom=water?.depth??0
   const target=p.body.diving?bottom:0
@@ -570,7 +582,7 @@ function command(p,s){
   if(inFlight(p.body?.peel??p.apple))return
   if(p.flight||p.falling&&p.body?.ground)return
   if(s==='dive'){
-    if(p.body?.ground&&!p.body.bridge&&p.apple<0&&riverAt(p.body.x[0],p.body.x[2]))p.body.diving=!p.body.diving
+    if(!weather.winter&&p.body?.ground&&!p.body.bridge&&p.apple<0&&riverAt(p.body.x[0],p.body.x[2]))p.body.diving=!p.body.diving
     return
   }
   if(s==='release'){releaseSwing(p);return}
@@ -951,7 +963,13 @@ function tick(){
     if(p.falling){drop(p);continue}
     if(p.body&&p.apple<0){
       const walking=p.walk>Date.now()
-      if(walking||p.body.ground&&!p.body.bridge&&riverAt(p.body.x[0],p.body.x[2])){
+      if(weather.winter&&p.body.ground&&!p.body.bridge){
+        // A saved swimmer must rejoin on top of the ice.
+        delete p.body.diving
+        if(p.body.x[1]>290)p.body.x[1]=290
+      }
+      const drifting=weather.winter?glide.has(p.body):riverAt(p.body.x[0],p.body.x[2])
+      if(walking||p.body.ground&&!p.body.bridge&&drifting){
         for(let i=0;i<6;i++){
           if(p.body.ground){
             if(groundStep(p,walking))break
