@@ -241,6 +241,29 @@
     g.font='bold 14px monospace';g.fillStyle='#94edcc';g.fillText('3 RINGI   •   TÖÖLAUA KARIKAS',0,27)
     g.restore()
   }
+  let gas=0,steer=0
+  const poses=new Map()
+  function botRacePose(c,race,now){
+    const last=poses.get(c.id)
+    const start=Math.max(race.start,state.now)
+    const end=Math.min(now,start+180)
+    const target=Rally.predict(c,start,end,gas,steer)
+    let pose=target
+    if(last&&last.start===race.start&&end>=last.time&&end-last.time<150){
+      pose=Rally.predict(last.pose,last.time,end,gas,steer)
+      // Blend server corrections (including contact) without delaying controls.
+      const k=1-Math.exp(-(end-last.time)/55)
+      if(Math.hypot(target.x-pose.x,target.y-pose.y)>45)pose=target
+      else{
+        for(const key of ['x','y','speed','slip'])pose[key]+=(target[key]-pose[key])*k
+        const delta=target.a-pose.a
+        pose.a+=Math.atan2(Math.sin(delta),Math.cos(delta))*k
+        pose.boostUntil=c.boostUntil
+      }
+    }
+    poses.set(c.id,{start:race.start,time:end,pose})
+    return pose
+  }
   function paint(){
     if(!dialog.open)return
     if(practice){
@@ -263,8 +286,12 @@
     const t=Math.min(1,(performance.now()-received)/90)
     for(const c of race.cars){
       const old=(!practice&&previous?.start===race.start&&previous.cars.find(p=>p.id===c.id))||c
-      const x=old.x+(c.x-old.x)*t,y=old.y+(c.y-old.y)*t
-      car(ctx,x,y,old.a+Math.atan2(Math.sin(c.a-old.a),Math.cos(c.a-old.a))*t,c.paint||color(c.id),c.boostUntil>now&&!c.finish&&!race.ended,c.body)
+      const predict=race.mode==='bots'&&c.setup&&!race.ended&&!c.finish&&now>=race.start
+      const {x,y,a}=predict?botRacePose(c,race,now):{
+        x:old.x+(c.x-old.x)*t,y:old.y+(c.y-old.y)*t,
+        a:old.a+Math.atan2(Math.sin(c.a-old.a),Math.cos(c.a-old.a))*t
+      }
+      car(ctx,x,y,a,c.paint||color(c.id),c.boostUntil>now&&!c.finish&&!race.ended,c.body)
       const label=c.id===id?'SINA':c.name
       ctx.font='bold 14px Arial';ctx.textAlign='center'
       const w=ctx.measureText(label).width+14
@@ -284,7 +311,9 @@
   }
   function drive(){
     const key=(a,b)=>held.has(a)||held.has(b)?1:0
-    control('drive:' +(key('KeyW','ArrowUp')-key('KeyS','ArrowDown'))+','+(key('KeyD','ArrowRight')-key('KeyA','ArrowLeft')))
+    gas=key('KeyW','ArrowUp')-key('KeyS','ArrowDown')
+    steer=key('KeyD','ArrowRight')-key('KeyA','ArrowLeft')
+    control('drive:'+gas+','+steer)
   }
   function release(){held.clear();if(dialog.open)drive()}
   dialog.onkeydown=dialog.onkeyup=e=>{
@@ -371,6 +400,7 @@
     stopWalking()
     if(freeMouse){freeMouse=false;mouseMode()}
     last='';current=null
+    poses.clear()
     dialog.showModal();sync();paint()
     heartbeat=setInterval(()=>{if(held.size)drive()},160)
   }

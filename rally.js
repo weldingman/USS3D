@@ -154,6 +154,8 @@ const Rally=(()=>{
         return
       }
       if(action==='start'&&mode==='multi'&&!start&&drivers.size>=2){start=now+3000;return}
+      // Integrate the old input up to the key event, even between broadcasts.
+      if(mode==='bots'&&action.startsWith('drive:'))simulate(now)
       if(car.finish||ended)return
       if(action==='boost'&&start&&now>=start&&car.charge>=100&&now>=car.boostUntil){
         car.charge=0
@@ -166,9 +168,7 @@ const Rally=(()=>{
         car.until=now+450
       }
     }
-    function tick(players,now){
-      for(const p of drivers.keys())if(players.get(p.id)!==p||!near(p))remove(p)
-      if(ended&&now-ended>20000)clear()
+    function simulate(now){
       if(start&&!ended&&now>=start){
         clock=Math.max(clock,start,now-300)
         while(clock<now){
@@ -207,11 +207,26 @@ const Rally=(()=>{
         }
         if(!practice&&(cars.every(c=>c.finish)||now-start>=180000||cars.some(c=>c.finish&&now-start-c.finish>30000)))ended=now
       }
-      return {mode,start,ended,...(practice?{lap}:{}),cars:cars.map(({id,name,x,y,a,index,finish,charge,boostUntil,setup,speed})=>
-        ({id,name,x,y,a,index,finish,charge,boostUntil,body:setup.body,paint:setup.paint,speed:Math.round(speed)}))}
+    }
+    function tick(players,now){
+      for(const p of drivers.keys())if(players.get(p.id)!==p||!near(p))remove(p)
+      if(ended&&now-ended>20000)clear()
+      simulate(now)
+      return {mode,start,ended,...(practice?{lap}:{}),cars:cars.map(({id,name,x,y,a,index,finish,charge,boostUntil,setup,speed,slip,furthest})=>
+        ({id,name,x,y,a,index,finish,charge,boostUntil,body:setup.body,paint:setup.paint,speed:Math.round(speed),...(mode==='bots'?{setup,slip,furthest}:{})}))}
     }
     return {tick,command}
   }
-  return {path,size,angle,point,laps,race,tuning,ghostPose,chargeZones,chargeEdge,boostMs}
+  function predict(car,from,to,gas,steer){
+    const copy={...car,gas,steer}
+    const end=Math.min(to,from+180)
+    while(from<end){
+      const ms=Math.min(15,end-from)
+      from+=ms
+      advance(copy,ms/1000,from)
+    }
+    return copy
+  }
+  return {path,size,angle,point,laps,race,predict,tuning,ghostPose,chargeZones,chargeEdge,boostMs}
 })()
 if(typeof module!=='undefined')module.exports=Rally

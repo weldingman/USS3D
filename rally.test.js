@@ -236,3 +236,18 @@ test('grip migrates from a single slider and each axle changes handling independ
   assert.ok(turn(50,100).a<normal.a)
   assert.ok(turn(100,50).y<normal.y)
 })
+
+test('bot race responds on the next frame and keeps a tap between broadcasts',()=>{
+  const {act,read}=setup()
+  act(0,'bots')
+  act(0,'drive:1,0',3100)
+  const car=read(3370).cars[0]
+  const frame=Rally.predict(car,3370,3386,1,1)
+  assert.ok(frame.a>car.a)
+  assert.ok(Rally.predict(car,3370,3386,1,-1).a<car.a)
+  act(0,'drive:1,1',3380)
+  act(0,'drive:1,0',3410)
+  const after=read(3460).cars[0]
+  assert.ok(after.a>car.a)
+  assert.equal(read(3550).cars[0].a,after.a)
+})
