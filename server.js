@@ -384,15 +384,29 @@ function dismount(p){
   leave(p,true)
   p.body={ground:true,x:[origin[0]+forward[0]*125,290,origin[2]+forward[2]*125],n:[0,-1,0],forward}
 }
-const {weather,riverAt,bridgeAt,bridgeHeight,bankLimits}=require('./world')
+const {iceEdge,channelAt,weather,riverAt,bridgeAt,bridgeHeight,bankLimits}=require('./world')
 const glide=new WeakMap()
 function groundStep(p,walking){
   const [f,r]=walking?p.drive:[0,0],[a,,b]=p.body.forward
   const [px,py,pz]=p.body.x,channel=p.body.bridge?null:riverAt(px,pz)
+  if(weather.winter&&p.body.iceSwim&&channel){
+    // Stay below the ice and inside the sloping banks until back in open water.
+    const current=channel.open?0:.32
+    const depth=py-290
+    const minX=depth<34||!p.body.diving?iceEdge:-725
+    const x=Math.max(minX,Math.min(1319,px+2.25*(a*f-b*r)+current*channel.dx))
+    const {center,width}=channelAt(x)
+    const limit=width*(1-.46*Math.min(1,depth/38))-.1
+    const z=center+Math.max(-limit,Math.min(limit,pz-center+2.25*(b*f+a*r)+current*channel.dz))
+    const next=Math.max(0,Math.min(49,depth+(p.body.diving?1.35:-1.35)))
+    p.body.x=[x,290+next,z]
+    if(!next&&!p.body.diving){delete p.body.iceSwim;delete p.body.diving}
+    return false
+  }
   const flow=weather.winter?null:channel
   const speed=2.25,drift=walking ? .6 : 1
   let dx=speed*(a*f-b*r),dz=speed*(b*f+a*r)
-  if(weather.winter&&channel){
+  if(weather.winter&&channel&&!channel.open){
     if(!walking){
       const last=glide.get(p.body)
       if(!last)return true
@@ -582,7 +596,14 @@ function command(p,s){
   if(inFlight(p.body?.peel??p.apple))return
   if(p.flight||p.falling&&p.body?.ground)return
   if(s==='dive'){
-    if(!weather.winter&&p.body?.ground&&!p.body.bridge&&p.apple<0&&riverAt(p.body.x[0],p.body.x[2]))p.body.diving=!p.body.diving
+    if(!p.body?.ground||p.body.bridge||p.apple>=0)return
+    const water=riverAt(p.body.x[0],p.body.x[2])
+    if(!water||weather.winter&&!water.open)return
+    if(weather.winter){
+      p.body.iceSwim=true
+      glide.delete(p.body)
+    }
+    p.body.diving=!p.body.diving
     return
   }
   if(s==='release'){releaseSwing(p);return}
@@ -861,7 +882,24 @@ const fruitBlocks=cells.map(k=>{
   const [x,y,z]=k.split(',').map(Number)
   return {k,x:x*10,y,z:z*10}
 }).sort((a,b)=>b.y-a.y)
-function hunt(now){
+const pawSteps=new WeakMap()
+function pawTrail(h,x,z,tracks){
+  const dx=h.x-x,dz=h.z-z,length=Math.hypot(dx,dz)
+  if(!length||length>18)return
+  const step=pawSteps.get(h)||{distance:0,side:1}
+  const c=dx/length,s=dz/length
+  for(let d=11-step.distance;d<=length;d+=11){
+    const u=x+c*d-s*step.side*7,v=z+s*d+c*step.side*7
+    if(!riverAt(u,v)&&!bridgeAt(u,v)){
+      const a=Math.round(u),b=Math.round(v)
+      tracks.push([a,b,a+Math.round(10*c),b+Math.round(10*s),'paw'])
+    }
+    step.side=-step.side
+  }
+  step.distance=(step.distance+length)%11
+  pawSteps.set(h,step)
+}
+function hunt(now,tracks){
   const prey=[...players.values()].filter(p=>(p.exposed||p.body?.ground&&!p.flight&&!p.falling)&&
     !(p.safeUntil>now))
   for(const [i,h] of hedgehogs.entries()){
@@ -871,6 +909,7 @@ function hunt(now){
     h.hunger=Math.min(100,h.hunger+elapsed/750)
     if(h.chewUntil>now)continue
     const [ox,,oz]=grove[i]
+    const oldX=h.x,oldZ=h.z
     const contact=closestFood(h,prey,now,true)
     const target=contact||closestFood(h,prey,now,false)
     h.target=target&&target.apple===undefined&&!target.loose?target.source.id:null
@@ -896,6 +935,7 @@ function hunt(now){
     skirtHedge(h,x,z,speed,chessBoard)
     skirtHedge(h,x,z,speed,rallyIsland)
     keepOnBank(h)
+    if(tracks&&weather.winter)pawTrail(h,oldX,oldZ,tracks)
     const hit=contact||closestFood(h,prey,now,true)
     if(!hit)continue
     h.chewUntil=now+360
@@ -972,12 +1012,12 @@ function tick(){
     if(p.falling){drop(p);continue}
     if(p.body&&p.apple<0){
       const walking=p.walk>Date.now()
-      if(weather.winter&&p.body.ground&&!p.body.bridge){
+      if(weather.winter&&p.body.ground&&!p.body.bridge&&!p.body.iceSwim){
         // A saved swimmer must rejoin on top of the ice.
         delete p.body.diving
         if(p.body.x[1]>290)p.body.x[1]=290
       }
-      const drifting=weather.winter?glide.has(p.body):riverAt(p.body.x[0],p.body.x[2])
+      const drifting=weather.winter?(p.body.iceSwim||glide.has(p.body)):riverAt(p.body.x[0],p.body.x[2])
       if(walking||p.body.ground&&!p.body.bridge&&drifting){
         const body=p.body,from=body.x
         for(let i=0;i<6;i++){
@@ -1023,7 +1063,7 @@ function tick(){
     settle(p)
     swing(p,now)
   }
-  hunt(now)
+  hunt(now,tracks)
   recentTracks(now)
   for(const track of tracks)snowTracks.push([now,...track])
   const snapshots=[...players.values()].map(player=>{

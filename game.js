@@ -402,12 +402,15 @@ function connect(){
       el('mode').textContent='JÄÄ'
       if(fpv)el('hint').textContent='Jää on libe · peatumiseks vabasta suund veidi varem'
     }
-    el('dive').hidden=!fpv||!swimming
+    el('dive').hidden=!fpv||!swimming||belowIce()
     if(swimming){
       const action=me.body.diving?'Pinnale':'Sukeldu'
       el('dive').textContent=(touchUI?'':'Tühik · ')+action
       el('mode').textContent=me.body.x[1]>318?'VEE ALL':'JÕGI'
-      if(fpv)el('hint').textContent=(touchUI?'Uju kangiga':'WASD · uju')+' · Vool kannab läände'
+      if(weather.winter){
+        el('mode').textContent=belowIce()?'JÄÄ ALL':'JÄÄAUK'
+        el('hint').textContent=belowIce()?'Pinnale pääsed idas kose juures · uju mööda jõge paremale kaardiservale':'Kose juures on vaba vesi · '+action
+      }else if(fpv)el('hint').textContent=(touchUI?'Uju kangiga':'WASD · uju')+' · Vool kannab läände'
     }
     if(me.trailing)el('mode').textContent+=' · ÕUNAS '+me.trailing.cells.length+' LÜLI'
     if(me.exposed)el('mode').textContent+=' · VÄLJAS '+me.exposed.length+' LÜLI'
@@ -461,8 +464,12 @@ function releaseSwing(){
   stopWalking()
   send('release')
 }
-function onIce(){return weather.winter&&inChannel()}
-function inRiver(){return !weather.winter&&inChannel()}
+function onIce(){return weather.winter&&inChannel()&&!inRiver()}
+function inRiver(){
+  const water=inChannel()
+  return water&&(!weather.winter||water.open||me.body.iceSwim)
+}
+function belowIce(){return weather.winter&&me.body?.iceSwim&&!inChannel()?.open}
 function inChannel(){
   return me?.body?.ground&&!me.body.bridge&&!me.flight&&!me.falling&&me.apple<0&&World.riverAt(me.body.x[0],me.body.x[2])
 }
@@ -1296,7 +1303,7 @@ function drawFPV(){
     drawRiver(origin,surface,visible,frameTime)
     drawBridges(origin,surface,visible,eye)
   }
-  if(tree&&!weather.winter)drawFish(origin,surface,visible,eye,state.now+frameTime-state.received,submerged)
+  if(tree&&(!weather.winter||submerged))drawFish(origin,surface,visible,eye,state.now+frameTime-state.received,submerged)
   if(tree&&visible(delta3(World.noticeBoard,origin),185)){
     drawHedge(origin,surface,visible)
     drawBoard(origin,surface,eye)
@@ -1466,7 +1473,7 @@ function drawFPV(){
   stroke('#62ffce');strokeWeight(2);circle(0,0,16);point(0,0)
   noStroke();fill('#091326df');rect(-124,height*.4-17,248,34,10)
   if(me.body?.ground&&!window.chessTable?.playing)orchardMap(axes)
-  fill('#ffffff');text(skin!==undefined?(targetBlock?(touchUI?'Hammusta':'Tühik · hammusta'):'Sihi õuna · R'):me.flight?'Lend':state.hedgehogs?.some(h=>h.target===id)?'Siil jälitab sind!':me.falling?'Kukud…':me.hanging?swingGuide():tree?(me.body.ground?(me.body.bridge?'Sild':onIce()?'Jääl':inRiver()?(me.body.diving?'↑ Pinnale':'↓ Sukeldu'):World.nearRally(me)?'Õunaralli · F':World.nearChess(me)?window.chessTable.hint():boardFace&&canWrite(boardFace.side)?'Klõpsa tahvlil':'Maapind'):me.body.limb<=3?'Tüvi':'Oks'):'↑  '+focus.label,0,height*.4)
+  fill('#ffffff');text(skin!==undefined?(targetBlock?(touchUI?'Hammusta':'Tühik · hammusta'):'Sihi õuna · R'):me.flight?'Lend':state.hedgehogs?.some(h=>h.target===id)?'Siil jälitab sind!':me.falling?'Kukud…':me.hanging?swingGuide():tree?(me.body.ground?(me.body.bridge?'Sild':onIce()?'Jääl':belowIce()?'Jääauk on idas':inRiver()?(me.body.diving?'↑ Pinnale':'↓ Sukeldu'):World.nearRally(me)?'Õunaralli · F':World.nearChess(me)?window.chessTable.hint():boardFace&&canWrite(boardFace.side)?'Klõpsa tahvlil':'Maapind'):me.body.limb<=3?'Tüvi':'Oks'):'↑  '+focus.label,0,height*.4)
 }
 
 // Local coordinates: snout along +X, height above the grass along +Y.
@@ -1697,7 +1704,7 @@ function drawHedgehogs(origin,surface,visible){
 // rounded ends overlap so turns leave one continuous depression in the snow.
 function drawSnowTracks(tracks,now,origin,eye,visible,mark){
   const px=eye[0]+origin[0],pz=eye[2]+origin[2],y=289.8-origin[1]
-  for(const [stamp,x,z,u,v] of tracks){
+  for(const [stamp,x,z,u,v,kind] of tracks){
     const fresh=Math.min(1,1-(now-stamp)/weather.coverMs)
     if(fresh<=0||Math.abs(x-px)>480||Math.abs(z-pz)>480)continue
     const a=x-origin[0],b=z-origin[2],dx=u-x,dz=v-z
@@ -1709,6 +1716,17 @@ function drawSnowTracks(tracks,now,origin,eye,visible,mark){
     const r=1.3+4.1*Math.sqrt(fresh)
     const shade=Math.ceil(fresh*24)/24
     const ink=(color,strength)=>color+Math.round(strength*shade).toString(16).padStart(2,'0')
+    if(kind==='paw'){
+      const pad=(along,across,w,h,layer)=>mark(Array.from({length:8},(_,j)=>{
+        const t=j*Math.PI/4
+        return point(along+w*Math.cos(t),across+h*Math.sin(t))
+      }),layer?ink('#486881',188):ink('#f8fdff',200),layer)
+      const size=.55+.45*fresh
+      pad(-1,0,3.8*size,4.2*size,0)
+      pad(-1,0,2.7*size,3.2*size,1)
+      for(let j=-2;j<=2;j++)pad(3.6-.42*j*j,j*1.95,1.3*size,.81*size,1)
+      continue
+    }
     const strip=(w,paint,layer)=>mark([point(-w,0),point(-w*.5,-w*.86),point(0,-w),
       point(length,-w),point(length+w*.5,-w*.86),point(length+w,0),
       point(length+w*.5,w*.86),point(length,w),point(0,w),point(-w*.5,w*.86)],paint,layer)
@@ -2014,9 +2032,16 @@ function drawRiverBed(eye,surface,visible,ms){
       strip(side*.62,side*.83,354,318,'#256969')
       strip(side*.83,side,318,290,'#398f82')
     }
-    strip(-1,1,290,290,i%3?'#58c8cc':'#65d3ce')
+    const ice=weather.winter&&x<=World.iceEdge
+    strip(-1,1,290,290,ice?(i%2?'#91b9d1':'#a3ccdd'):weather.winter?'#aaf9f4':i%3?'#58c8cc':'#65d3ce')
     for(let j=0;j<5;j++){
       const f=.68*Math.sin(i*17+j*4),t=.5+.32*Math.sin(time*1.6+i+j*5)
+      if(ice&&j%2){
+        const edge=j===1?1:-1
+        surface([cross(0,edge*.87,291),cross(.56,edge*.42,291),cross(.56,edge*.47,291)],'#d6f5ff')
+        surface([cross(.56,edge*.42,291),cross(1,edge*.28,291),cross(1,edge*.32,291)],'#c4e6f4')
+        continue
+      }
       const y=j%2?291:353
       surface([cross(t-.15,f,y),cross(t,f-.05,y),cross(t+.17,f+.08,y),cross(t,f+.03,y)],j%2?'#b3f6e8':'#63aba0')
     }
@@ -2050,11 +2075,16 @@ function drawRiver(origin,surface,visible,ms){
     for(let j=0;j<colors.length;j++){
       // Merge the channel into the pool without a strip of grass across its outlet.
       const band=Math.min(j,colors.length-1-j)
-      if(i+band<4)continue
+      if(weather.winter?sections[i][0]>World.iceEdge:i+band<4)continue
       const a=edges[j],b=edges[j+1]
       water([point(i,a),point(i+1,a),point(i+1,b),point(i,b)],colors[j])
     }
-    if(weather.winter&&i>3){
+    if(weather.winter&&sections[i][0]>World.iceEdge){
+      water([point(i,-1),point(i+1,-1),point(i+1,1),point(i,1)],'#208fa8')
+      const f=.55*Math.sin(ms*.002+i*3)
+      water([point(i,f),point(i+1,f+.16),point(i+1,f+.24)],'#98f5ef')
+    }
+    if(weather.winter&&sections[i][0]<=World.iceEdge){
       const f=.48*Math.sin(i*7.37)
       water([point(i,f-.22),point(i+1,f+.12),point(i+1,f+.39)],i%2?'#92d3e6':'#81c7e1')
       if(i%4===0){
@@ -2147,7 +2177,7 @@ function orchardMap(axes,large=false){
   fill('#8eedff');rect(fx-10,fy-5,8,7,2)
   fill('#e0ffff');rect(fx-9,fy-5,2,7);rect(fx-5,fy-5,1,6)
   circle(fx-8,fy+2,4);circle(fx-4,fy+2,4)
-  if(large){textSize(7);fill('#c1f6ff');text('Kosk',fx-8,fy+12)}
+  if(large){textSize(7);fill('#c1f6ff');text(weather.winter?'Kosk · jääauk':'Kosk',fx-14,fy+12)}
   const [rx,ry]=mapPoint(World.rallyIsland)
   noStroke();fill('#286649');circle(rx,ry,19)
   for(let i=0;i<4;i++)for(let j=0;j<3;j++){

@@ -978,11 +978,54 @@ test('fresh snow tracks follow moving worms and expire even when they stop',t=>{
   const ice=groundPlayer(2,790,692,[1,0,0])
   for(const worm of [p,q,ice])command(worm,'m1000,0')
   tick()
-  const history=recentTracks(Date.now())
+  const wormTracks=now=>recentTracks(now).filter(mark=>mark[5]!=='paw')
+  const history=wormTracks(Date.now())
   assert.deepEqual(history.map(mark=>mark.slice(1)),[[200,200,214,200],[270,240,270,254]])
   const stamp=history[0][0]
   for(const worm of [p,q,ice])command(worm,'stop')
   tick()
-  assert.equal(recentTracks(stamp+weather.coverMs-1).length,2)
-  assert.equal(recentTracks(stamp+weather.coverMs).length,0)
+  assert.equal(wormTracks(stamp+weather.coverMs-1).length,2)
+  assert.equal(wormTracks(stamp+weather.coverMs).length,0)
+})
+
+test('the waterfall opening lets a worm swim under ice and return without breaking through',t=>{
+  const {iceEdge,riverAt}=require('./world')
+  const p=groundPlayer(0,1280,433,[-1,0,0])
+  t.after(()=>players.clear())
+  p.safeUntil=Infinity
+  command(p,'dive')
+  for(let i=0;i<8;i++)tick()
+  assert.equal(p.body.x[1],339)
+  for(let i=0;i<16;i++){command(p,'m1000,0');tick()}
+  assert.ok(p.body.x[0]<iceEdge-120)
+  command(p,'stop');command(p,'dive');tick()
+  assert.equal(p.body.diving,true)
+  assert.equal(p.body.x[1],339)
+  assert.ok(riverAt(p.body.x[0],p.body.x[2]))
+  for(let i=0;i<30&&p.body.x[0]<iceEdge;i++){command(p,'m-1000,0');tick()}
+  assert.ok(p.body.x[0]>=iceEdge)
+  command(p,'stop');command(p,'dive')
+  for(let i=0;i<8;i++)tick()
+  assert.equal(p.body.x[1],290)
+  assert.ok(!p.body.iceSwim)
+})
+test('walking hedgehogs leave alternating prints that expire under fresh snow',t=>{
+  const {recentTracks}=require('./server')
+  const {weather}=require('./world')
+  recentTracks(Infinity)
+  t.after(()=>{players.clear();recentTracks(Infinity)})
+  for(const h of hedgehogs)h.chewUntil=Infinity
+  const h=hedgehogs[0]
+  Object.assign(h,{x:200,z:0,angle:0,hunger:100,chewUntil:0})
+  groundPlayer(0,425,0,[1,0,0])
+  for(let i=0;i<5;i++)tick()
+  const marks=recentTracks(Date.now())
+  assert.ok(marks.length>=4)
+  assert.ok(marks.every((mark,i)=>mark[5]==='paw'&&(!i||mark[2]*marks[i-1][2]<0)))
+  const last=marks.at(-1)[0]
+  h.chewUntil=Infinity
+  const count=marks.length
+  tick()
+  assert.equal(marks.length,count)
+  assert.equal(recentTracks(last+weather.coverMs).length,0)
 })

@@ -542,7 +542,9 @@ test('winter hides diving, freezes the surface and moves snow above the meadow',
     return {ice,snow}
   })()`,context)
   const a=render(100),b=render(600)
-  assert.deepEqual(a.ice,b.ice)
+  const solid=([poly])=>poly.some(p=>p[0]<require('./world').iceEdge)
+  assert.deepEqual(a.ice.filter(solid),b.ice.filter(solid))
+  assert.notDeepEqual(a.ice,b.ice)
   assert.ok(a.snow.length>0&&a.snow.flat().every(p=>p.every(Number.isFinite)&&p[1]<=290))
   assert.notDeepEqual(a.snow,b.snow)
 })
@@ -571,4 +573,23 @@ test('snow lands on the meadow and fills a track until no mark remains',t=>{
   assert.ok(fresh[1].width>late[1].width)
   assert.ok(fresh[2].width<late[2].width)
   assert.equal(covered.length,0)
+})
+
+test('the waterfall has a dive control and paw prints have five separate toes',t=>{
+  const {context,p,listeners}=setupControls()
+  t.after(()=>players.clear())
+  p.body.x=[1280,290,433]
+  assert.ok(vm.runInContext('inRiver()&&!onIce()',context))
+  listeners.keydown({code:'Space',preventDefault(){}})
+  assert.equal(p.body.iceSwim,true)
+  p.body.x=[790,339,692]
+  assert.ok(vm.runInContext('belowIce()&&!onIce()',context))
+  const marks=vm.runInContext(`(()=>{
+    const faces=[]
+    drawSnowTracks([[0,200,200,210,200,'paw']],1,[0,0,0],[200,260,200],()=>true,
+      (points,color,layer)=>{if(layer===1)faces.push(points)})
+    return faces
+  })()`,context)
+  assert.equal(marks.length,6)
+  assert.ok(marks.flat().every(p=>p.every(Number.isFinite)))
 })
