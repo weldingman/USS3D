@@ -636,13 +636,54 @@ function meadowBeds(){
       color:['#fff9df','#ffbb42','#ff79a7','#b59aff','#f95452'][i%5]})
   }
 }
+// Each stop lasts three seconds, including a short pause for nectar.
+function beeFlight(flowers,time,phase){
+  const step=time/3+phase*5,leg=Math.floor(step)
+  const t=Math.max(0,(step-leg-.3)/.7),ease=t*t*(3-2*t)
+  const arc=Math.sin(Math.PI*t)**2
+  // Ease new destinations away from the first flower as their petals unfold.
+  function stop(i){
+    const flower=flowers[i%4],start=flowers[0].point
+    if(!flower)return start
+    const f=Math.min(1,flower.bloom*3)
+    return start.map((v,k)=>v+(flower.point[k]-v)*f)
+  }
+  const a=stop(leg),b=stop(leg+1)
+  const [x,y,z]=a.map((v,k)=>v+(b[k]-v)*ease)
+  const angle=phase+leg%4*2.4+t*2
+  return [x+6*arc*Math.cos(angle),y-1.9-arc*(13+2*Math.sin(angle)),z+6*arc*Math.sin(angle)]
+}
+function drawBee(flowers,time,phase,surface){
+  const [x,y,z]=beeFlight(flowers,time,phase)
+  const ahead=beeFlight(flowers,time+.04,phase)
+  const yaw=Math.atan2(ahead[2]-z,ahead[0]-x)
+  const c=Math.cos(yaw),s=Math.sin(yaw)
+  const point=(u,h,v)=>[x+c*u-s*v,y+h,z+s*u+c*v]
+  const dark='#342520',gold='#ffbf19'
+  const ring=(u,r)=>Array.from({length:6},(_,i)=>point(u,r*Math.sin(i*Math.PI/3),r*Math.cos(i*Math.PI/3)))
+  let prev=ring(-3.8,.15)
+  for(const [u,r,paint] of [[-2.6,1.3,dark],[-1.4,1.8,gold],[-.3,1.9,dark],[1.3,1.7,gold],[2.5,1.3,dark],[3.1,.1,dark]]){
+    const next=ring(u,r)
+    for(let i=0;i<6;i++){
+      const j=(i+1)%6
+      surface([prev[i],prev[j],next[j],next[i]],paint)
+    }
+    prev=next
+  }
+  const flap=.62+.5*Math.sin(time*47+phase)
+  for(const side of [-1,1]){
+    const wing=(u,r)=>point(u,-1.3-r*Math.sin(flap),side*(.6+r*Math.cos(flap)))
+    surface([wing(.8,0),wing(.5,3),wing(-1,4.4),wing(-2.5,3.8),wing(-2.4,2),wing(-.6,0)],'#def7ff')
+  }
+}
 function drawFlowers(origin,eye,visible,surface,time){
   if(weather.thaw<=.26)return
   if(!flowerBeds.length)meadowBeds()
   const clamp=t=>Math.max(0,Math.min(1,t))
   for(const bed of flowerBeds){
     const x=bed.x-origin[0],z=bed.z-origin[2],y=290-origin[1]
-    if(weather.thaw<=bed.birth||Math.abs(x-eye[0])>350||Math.abs(z-eye[2])>350||!visible([x,y-9,z],40))continue
+    if(weather.thaw<=bed.birth||Math.abs(x-eye[0])>350||Math.abs(z-eye[2])>350||!visible([x,y-9,z],55))continue
+    const flowers=bed.phase<1.6||bed.birth<.275?[]:null
     for(let i=0;i<4;i++){
       const a=bed.phase+i*2.4
       const u=x+i*7*Math.cos(a),v=z+i*7*Math.sin(a)
@@ -671,7 +712,9 @@ function drawFlowers(origin,eye,visible,surface,time){
         surface([center,petal(t-.56,3,1),petal(t,5,1.4),petal(t+.56,3,1)],bed.color)
       }
       surface(Array.from({length:6},(_,j)=>petal(j*Math.PI/3,1.9,1.8)),'#ff912e')
+      if(flowers)flowers.push({point:petal(0,0,1.8),bloom})
     }
+    if(flowers?.length)drawBee(flowers,time,bed.phase,surface)
   }
 }
 
@@ -867,7 +910,7 @@ function orchard(){
   function face(poly,color,lineWidth=0){
     queue.push({poly,color,lineWidth,z:poly.reduce((s,p)=>s+p[2],0)/poly.length})
   }
-  drawFlowers(grove[me.tree],[0,0,0],()=>true,(poly,paint)=>face(poly.map(project),paint),breezeTime)
+  drawFlowers(grove[me.tree],[0,0,0],()=>true,(poly,paint)=>face(poly.map(project),paint),(state.now+performance.now()-state.received)/1000)
   for(const part of treeMesh){
     const poly=windMesh(part).map(project)
     if(part.twig){face(poly,'#79503a',3);continue}
@@ -1377,7 +1420,7 @@ function drawFPV(){
       })
       if(!editing&&!window.chessTable?.playing)snowField(eye,origin,axes,visible,surface,frameTime/1000)
     }
-    drawFlowers(origin,eye,visible,surface,frameTime/1000)
+    drawFlowers(origin,eye,visible,surface,(state.now+frameTime-state.received)/1000)
     drawWaterfall(origin,surface,visible,frameTime)
     drawRiver(origin,surface,visible,frameTime)
     drawBridges(origin,surface,visible,eye)

@@ -644,3 +644,27 @@ test('spring brings out leaves before flowers and winter clears the meadow again
   assert.notEqual(winter[2],warm[2])
   assert.deepEqual(meadow(0),winter)
 })
+
+test('bees visit open flowers, lift off and land on the next blossom',t=>{
+  const {context}=setupControls()
+  t.after(()=>{players.clear();require('./world').setThaw(0)})
+  const result=vm.runInContext(`(()=>{
+    flowerBeds.push({x:0,z:0,birth:.3,phase:0,color:'#fff'})
+    const counts=[.38,.4,1,0].map(thaw=>{
+      World.setThaw(thaw)
+      let wings=0
+      drawFlowers([0,0,0],[0,255,0],()=>true,(poly,paint)=>{
+        if(paint==='#def7ff')wings++
+        if(!poly.flat().every(Number.isFinite))throw Error('invalid flower or bee geometry')
+      },1)
+      return wings
+    })
+    const flowers=[[0,0,0],[20,0,5]].map(point=>({point,bloom:1}))
+    return {counts,poses:[0,1.95,3].map(time=>beeFlight(flowers,time,0))}
+  })()`,context)
+  assert.deepEqual([...result.counts],[0,2,2,0])
+  const [start,flight,end]=result.poses
+  assert.deepEqual([...start],[0,-1.9,0])
+  assert.ok(flight[1]<-10)
+  assert.deepEqual([...end],[20,-1.9,5])
+})
