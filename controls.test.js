@@ -593,3 +593,31 @@ test('the waterfall has a dive control and paw prints have five separate toes',t
   assert.equal(marks.length,6)
   assert.ok(marks.flat().every(p=>p.every(Number.isFinite)))
 })
+
+test('overlapping snow prints use opaque mask shades and fade without moving',t=>{
+  const {context}=setupControls()
+  t.after(()=>players.clear())
+  const result=vm.runInContext(`(()=>{
+    const paints=[],blends=[],spots=[]
+    const layer={setTransform(){},clearRect(){},beginPath(){},moveTo(){},lineTo(){},closePath(){},
+      fill(){paints.push(this.fillStyle)}}
+    snowLayer={getContext:()=>layer}
+    const ctx={save(){},restore(){},drawImage(){blends.push(this.globalCompositeOperation)}}
+    const trail=[[0,200,200,214,200],[90,214,200,228,200]]
+    for(const now of [1270,18400]){
+      const batches=[],coords=[]
+      drawSnowTracks(trail,now,[0,0,0],[200,260,200],()=>true,(poly,paint,i)=>{
+        if(i===2)coords.push(poly.map(p=>p[2]).reduce((a,b)=>a+b)/poly.length)
+        const group=batches[i]??=new Map()
+        if(!group.has(paint))group.set(paint,[])
+        group.get(paint).push(poly.map(([x,y,z])=>[x,z]))
+      })
+      paintSnowTracks(ctx,batches,400,300)
+      spots.push(coords)
+    }
+    return {paints,blends,spots}
+  })()`,context)
+  assert.ok(result.paints.length>=6&&result.paints.every(color=>/^rgb\(\d+,\d+,\d+\)$/.test(color)))
+  assert.equal(result.blends.join(','),'screen,multiply,screen,screen,multiply,screen')
+  assert.ok(result.spots[0].every((v,i)=>Math.abs(v-result.spots[1][i])<1e-9))
+})

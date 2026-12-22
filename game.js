@@ -1412,17 +1412,7 @@ function drawFPV(){
     ctx.fillStyle='#10566b'
     ctx.fillRect(-width/2,-height/2,width,height)
   }else if(me.body?.ground)drawMeadow(ctx,eye,axes,lens)
-  // Fill each shade once. Overlapping ends then form one groove without seams.
-  for(const layer of tracks)for(const [paint,polys] of layer){
-    ctx.beginPath()
-    for(const poly of polys){
-      ctx.moveTo(...poly[0])
-      for(let i=1;i<poly.length;i++)ctx.lineTo(...poly[i])
-      ctx.closePath()
-    }
-    ctx.fillStyle=paint
-    ctx.fill()
-  }
+  paintSnowTracks(ctx,tracks,width,height)
   for(const item of queue.sort((a,b)=>b.z-a.z)){
     if(submerged)ctx.globalAlpha=Math.max(.08,1-item.z/300)
     if(item.chessSquare!==undefined&&World.nearChess(me))window.chessTable.capture(item)
@@ -1700,6 +1690,45 @@ function drawHedgehogs(origin,surface,visible){
   }
 }
 
+// Neighbouring rounded prints overlap. Replace the previous shade inside
+// each path instead of adding opacity when a print changes age groups.
+let snowLayer
+function paintSnowTracks(ctx,tracks,w,h){
+  if(!tracks.length)return
+  snowLayer??=document.createElement('canvas')
+  if(snowLayer.width!==w||snowLayer.height!==h){
+    snowLayer.width=w
+    snowLayer.height=h
+  }
+  const layer=snowLayer.getContext('2d')
+  layer.setTransform(1,0,0,1,w/2,h/2)
+  ctx.save()
+  for(const [index,shades] of tracks.entries()){
+    const shadow=index===1
+    layer.clearRect(-w/2,-h/2,w,h)
+    // Oldest first, so a fresh pass also renews a partly covered track.
+    for(const [paint,polys] of shades){
+      if(!polys.length)continue
+      layer.beginPath()
+      for(const poly of polys){
+        layer.moveTo(...poly[0])
+        for(let i=1;i<poly.length;i++)layer.lineTo(...poly[i])
+        layer.closePath()
+      }
+      // Opaque shades interpolate cleanly at antialiased joins. White is
+      // neutral for multiply, black for screen, so fading leaves no outline.
+      const alpha=parseInt(paint.slice(-2),16)/255
+      const rgb=[1,3,5].map(i=>parseInt(paint.slice(i,i+2),16))
+      const mix=rgb.map(v=>Math.round(shadow?255-(255-v)*alpha:alpha*v))
+      layer.fillStyle='rgb('+mix.join(',')+')'
+      layer.fill()
+    }
+    ctx.globalCompositeOperation=shadow?'multiply':'screen'
+    ctx.drawImage(snowLayer,-w/2,-h/2)
+  }
+  ctx.restore()
+}
+
 // Lay the print below the river, bridges and all moving objects. Successive
 // rounded ends overlap so turns leave one continuous depression in the snow.
 function drawSnowTracks(tracks,now,origin,eye,visible,mark){
@@ -1714,7 +1743,7 @@ function drawSnowTracks(tracks,now,origin,eye,visible,mark){
     const c=dx/length,s=dz/length
     const point=(along,across)=>[a+c*along-s*across,y,b+s*along+c*across]
     const r=1.3+4.1*Math.sqrt(fresh)
-    const shade=Math.ceil(fresh*24)/24
+    const shade=fresh
     const ink=(color,strength)=>color+Math.round(strength*shade).toString(16).padStart(2,'0')
     if(kind==='paw'){
       const pad=(along,across,w,h,layer)=>mark(Array.from({length:8},(_,j)=>{
@@ -1736,7 +1765,7 @@ function drawSnowTracks(tracks,now,origin,eye,visible,mark){
       // Snow settles unevenly in the groove before it disappears.
       for(let j=0;j<3;j++){
         const seed=Math.sin(x*37+z*13+j*3)*473.29
-        const at=length*(seed-Math.floor(seed)),side=r*.67*Math.sin(seed)
+        const at=length*(seed-Math.floor(seed)),side=3.1*Math.sin(seed)
         const w=.16+1.75*(1-fresh)
         mark([point(at-w,side),point(at,side-w*.7),point(at+w,side),point(at,side+w*.7)],ink('#f5fcff',210),2)
       }
