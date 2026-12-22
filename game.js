@@ -1850,7 +1850,8 @@ function fishPose(n,time){
     const i=Math.floor(s),f=s-i
     const [x,z,r]=riverSections[i],[u,v,w]=riverSections[i+1]
     const lane=.31*Math.cos(t)+slot*.15
-    return [x+(u-x)*f,304+6*(n%4)+3*Math.sin(2*t+n),z+(v-z)*f+lane*(r+(w-r)*f)]
+    const depth=7+(11+1.5*(n%4))*(1+Math.sin(2*t+n))
+    return [x+(u-x)*f,290+depth,z+(v-z)*f+lane*(r+(w-r)*f)]
   }
   const pos=at(phase),next=at(phase+.02)
   return {pos,angle:Math.atan2(next[2]-pos[2],next[0]-pos[0])}
@@ -1859,6 +1860,8 @@ function drawFish(origin,surface,visible,eye,ms,under){
   const time=ms/1000
   for(let n=0;n<36;n++){
     const {pos,angle}=fishPose(n,time)
+    const depth=pos[1]-290
+    if(!under&&depth>=13)continue
     const [x,y,z]=delta3(pos,origin)
     if(Math.hypot(x-eye[0],z-eye[2])>(under?225:520))continue
     const level=under?y:289.5-origin[1]
@@ -1868,7 +1871,9 @@ function drawFish(origin,surface,visible,eye,ms,under){
     const p=(u,h,v)=>[x+size*(u*c-v*s),level-size*h,z+size*(u*s+v*c)]
     const [back,side,belly]=[['#ba532b','#ff9747','#ffe1a0'],['#176f81','#54cfcb','#d0f7df'],['#995226','#ffca50','#fff2c2']][Math.floor(n/3)%3]
     if(!under){
-      const flat=(poly,color)=>surface(poly,color,null,null,undefined,Infinity)
+      // Fade the silhouette as the fish dives out of sight.
+      const alpha=Math.round(230*Math.min(1,(13-depth)/5)).toString(16).padStart(2,'0')
+      const flat=(poly,color)=>surface(poly,color+alpha,null,null,undefined,Infinity)
       flat([p(-5,0,0),p(-12,0,wag-3),p(-12,0,wag+3)],back)
       flat([p(8,0,0),p(2,0,3),p(-7,0,0),p(2,0,-3)],side)
       flat([p(5,0,0),p(1,0,1),p(-3,0,0),p(1,0,-1)],belly)

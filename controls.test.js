@@ -495,10 +495,32 @@ test('fish swim within the channel at different depths and turn over time',t=>{
   const poses=vm.runInContext('Array.from({length:36},(_,n)=>Array.from({length:60},(_,t)=>fishPose(n,t)))',context)
   for(const group of poses){
     assert.notDeepEqual(group[0].pos,group[1].pos)
+    assert.ok(group.some(({pos})=>pos[1]<303)&&group.some(({pos})=>pos[1]>310))
     for(const {pos:[x,y,z],angle} of group){
       const water=require('./world').riverAt(x,z)
       assert.ok(water&&Number.isFinite(angle))
       assert.ok(y>290&&y<290+water.depth)
     }
   }
+})
+
+test('only shallow fish show through the surface, fading as they descend',t=>{
+  const {context}=setupControls()
+  t.after(()=>players.clear())
+  const results=vm.runInContext(`(()=>{
+    const original=fishPose
+    function render(depth,under){
+      fishPose=n=>({pos:[n*1000,290+depth,0],angle:0})
+      const colors=[]
+      drawFish([0,0,0],(_,color)=>colors.push(color),()=>true,[0,under?311:262,0],0,under)
+      return colors
+    }
+    try{return [render(7,false),render(12,false),render(13,false),render(30,true)]}
+    finally{fishPose=original}
+  })()`,context)
+  const [shallow,fading,hidden,submerged]=results
+  assert.ok(shallow.length&&fading.length)
+  assert.ok(parseInt(shallow[0].slice(-2),16)>parseInt(fading[0].slice(-2),16))
+  assert.equal(hidden.length,0)
+  assert.ok(submerged.length>0)
 })
