@@ -100,38 +100,36 @@ test('settings affect steering, acceleration, top speed and drivetrain; the star
   assert.deepEqual(run('100,100,75,awd',0,8,'125,125,125,rwd'),run('100,100,75,awd'))
   assert.deepEqual(run('999,999,999,xyz'),run('125,125,125,awd'))
 })
-test('boost cannot fire early or stack and only forward travel through the blue zone replenishes it',()=>{
+test('boost drains only while held and resumes from a partial charge',()=>{
   const {act,read}=setup()
   act(0,'time')
-  act(0,'boost',2500)
-  assert.equal(read(3000).cars[0].charge,100)
-  act(0,'boost',3100)
-  act(0,'boost',3250)
-  const boosted=read(3350).cars[0]
-  assert.equal(boosted.boostUntil,3100+Rally.boostMs)
-  assert.equal(boosted.charge,0)
-  const other=setup()
-  other.act(0,'time')
-  other.act(0,'drive:1,0',3100)
-  assert.ok(boosted.x>other.read(3350).cars[0].x)
+  act(0,'drive:1,0,1',3100)
+  act(0,'drive:1,0',3400)
+  assert.equal(read(3500).cars[0].charge,80)
+  act(0,'drive:1,0,1',3550)
+  act(0,'drive:1,0',3700)
+  assert.equal(read(3800).cars[0].charge,70)
+})
+test('only forward travel through the blue zone replenishes boost',()=>{
+  const {act,read}=setup()
+  act(0,'time')
+  let drainUntil=3400
   let zone=0,partial=false
-  for(let t=3440;t<26000;t+=45){
+  for(let t=3100;t<26000;t+=45){
     const c=read(t).cars[0]
     const [from,to]=Rally.chargeZones[zone]
-    if(c.index<=from)assert.equal(c.charge,0)
+    if(c.index<=from&&t>drainUntil+45)assert.ok(c.charge<100)
     if(c.charge>0&&c.charge<100)partial=true
     if(c.index>=to){
       assert.ok(partial)
       assert.equal(c.charge,100)
-      act(0,'boost',t)
-      act(0,'reset',t)
-      assert.equal(read(t).cars[0].charge,0)
+      drainUntil=t+300
       if(++zone===2)break
       partial=false
     }
     const i=c.index+5,[x,y]=Rally.point(i),a=Rally.angle(i)
     const error=Math.sin(Math.atan2(y+24*Math.cos(a)-c.y,x-24*Math.sin(a)-c.x)-c.a)
-    act(0,'drive:1,'+(Math.abs(error)<.09?0:Math.sign(error)),t)
+    act(0,'drive:1,'+(Math.abs(error)<.09?0:Math.sign(error))+(t<drainUntil?',1':''),t)
   }
   assert.equal(zone,2)
 })
@@ -195,10 +193,11 @@ test('shared race rejects practice and locks validated custom paint and body at 
 test('inside line bypasses both outer charging strips',()=>{
   const {act,read}=setup()
   act(0,'time')
-  act(0,'boost',3100)
-  for(let t=3100;t<30000;t+=45){
+  act(0,'drive:1,0,1',3100)
+  act(0,'drive:1,0',3400)
+  for(let t=3400;t<30000;t+=45){
     const c=read(t).cars[0]
-    assert.equal(c.charge,0)
+    assert.equal(c.charge,80)
     if(c.index>=Rally.size)return
     const i=c.index+5,[x,y]=Rally.point(i),a=Rally.angle(i)
     const error=Math.sin(Math.atan2(y-20*Math.cos(a)-c.y,x+20*Math.sin(a)-c.x)-c.a)
@@ -294,7 +293,7 @@ for(const mode of ['time','multi'])test(mode+' stays local and replays the same 
   local.input('drive:1,0',100)
   act(0,sent.shift(),3050)
   assert.equal(local.sample(190).x,grid.x)
-  act(0,'run:3100:10000:boost',3100)
+  act(0,'run:3100:10000:drive:1,0,1',3100)
   assert.equal(read(3100).cars[0].charge,100)
   local.input('drive:1,-1',200)
   const turn=local.sample(216)
@@ -324,4 +323,21 @@ for(const mode of ['time','multi'])test(mode+' stays local and replays the same 
     local.sync(remote,now,time)
   }
   assert.ok(car.finish>0)
+})
+
+test('local boost release and steering replay with the same remaining charge',()=>{
+  const {act,read}=setup()
+  act(0,'time')
+  let now=3100
+  const local=Rally.localDriver(3100,msg=>act(0,msg,now))
+  local.sync(read(now).cars[0],now,now)
+  local.input('drive:1,0,1',now)
+  local.input('drive:1,-1,1',now+=150)
+  local.input('drive:1,-1',now+=150)
+  const car=local.sample(now+=150)
+  const replay=read(now).cars[0]
+  assert.ok(Math.abs(car.charge-80)<1e-8)
+  assert.equal(replay.charge,car.charge)
+  assert.equal(replay.boostHeld,false)
+  assert.equal(replay.x,car.x)
 })

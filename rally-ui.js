@@ -82,7 +82,7 @@
   function control(action){
     if(bots)return bots.command(driver,action,performance.now())
     if(practice)practice.command(driver,action,performance.now())
-    else if(local&&(action.startsWith('drive:')||action==='boost'||action==='reset')){
+    else if(local&&(action.startsWith('drive:')||action==='reset')){
       local.input(action,performance.now())
     }else send('race:'+action)
   }
@@ -138,7 +138,6 @@
     input.oninput=applySetup
     input.onchange=()=>{applySetup();if(!practice)tune()}
   }
-  boost.onclick=()=>control('boost')
   const palette=['#38e9ab','#62bcff','#ffc543','#ba93fc','#ff829b','#c1ef54','#ff8848','#faf7e2','#f24542','#4097ff']
   const color=id=>palette[id<0?7-id:id]
   const time=ms=>(ms/1000).toFixed(2).replace('.',',')+' s'
@@ -313,7 +312,7 @@
       const c=own?local.sample(performance.now()):serverCar
       const old=(!own&&!trial&&c.id!==id&&previous?.start===race.start&&previous.cars.find(p=>p.id===c.id))||c
       const x=old.x+(c.x-old.x)*t,y=old.y+(c.y-old.y)*t
-      car(ctx,x,y,old.a+Math.atan2(Math.sin(c.a-old.a),Math.cos(c.a-old.a))*t,c.paint||color(c.id),c.boostUntil>now&&!c.finish&&!race.ended,c.body)
+      car(ctx,x,y,old.a+Math.atan2(Math.sin(c.a-old.a),Math.cos(c.a-old.a))*t,c.paint||color(c.id),c.boostHeld&&c.charge>0&&!(c.gas<0)&&!c.finish&&!race.ended,c.body)
       const label=c.id===id?'SINA':c.name
       ctx.font='bold 14px Arial';ctx.textAlign='center'
       const w=ctx.measureText(label).width+14
@@ -335,16 +334,19 @@
     const key=(a,b)=>held.has(a)||held.has(b)?1:0
     const gas=key('KeyW','ArrowUp')-key('KeyS','ArrowDown')
     const steer=key('KeyD','ArrowRight')-key('KeyA','ArrowLeft')
-    control('drive:'+gas+','+steer)
+    control('drive:'+gas+','+steer+(held.has('Space')?',1':''))
   }
   function release(){held.clear();if(dialog.open)drive()}
   // Replacing a focused ranking button can move keyboard focus to the document.
   function raceKey(e){
     if(!dialog.open)return
     e.stopPropagation()
-    if(e.code==='Space'&&!boost.hidden){
+    if(e.code==='Space'&&(!boost.hidden||held.has('Space'))){
       e.preventDefault()
-      if(e.type==='keydown'&&!e.repeat&&!boost.disabled)boost.click()
+      if(e.repeat)return
+      if(e.type==='keydown')held.add('Space')
+      else held.delete('Space')
+      drive()
       return
     }
     if(!practice&&!garage.hidden&&garage.contains(e.target)&&!held.has(e.code))return
@@ -394,12 +396,12 @@
     garage.hidden=!!live&&!practice
     boost.hidden=!live||!mine||!!mine.finish
     if(!boost.hidden){
-      const left=Math.max(0,display.boostUntil-displayTime)
-      const ready=display.charge===100&&!left&&displayTime>=race.start
-      boost.disabled=!ready
+      const percent=Math.ceil(display.charge-1e-8)
+      const ready=percent>0&&displayTime>=race.start
+      boost.disabled=true
       boost.classList.toggle('ready',ready)
-      boost.style.setProperty('--charge',(left?100*left/Rally.boostMs:display.charge)+'%')
-      boost.textContent=left?'⚡ '+time(left):ready?'⚡ BOOST · 100%':'⚡ '+display.charge+'%'
+      boost.style.setProperty('--charge',percent+'%')
+      boost.textContent='⚡ BOOST · '+percent+'%'
     }
     const position=cars.indexOf(mine)+1
     el('raceStatus').textContent=practice?'Proovisõit · Ring '+race.lap.number+' · '+time(now-race.lap.start):race.ended?(cars[0]?.finish?'Võitis '+cars[0].name:'Aeg läbi'):

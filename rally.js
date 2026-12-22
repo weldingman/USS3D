@@ -13,7 +13,7 @@ const Rally=(()=>{
   const point=i=>path[(i%size+size)%size]
   const angle=i=>Math.atan2(point(i+1)[1]-point(i-1)[1],point(i+1)[0]-point(i-1)[0])
   // Both bends turn left. Positive offsets lie outside the centreline.
-  const chargeZones=[[40,60],[200,220]],chargeEdge=9,boostMs=1500
+  const chargeZones=[[38,62],[198,222]],chargeEdge=9,boostMs=1500
   const defaults={turn:100,top:100,accel:100,drive:'awd',frontGrip:100,rearGrip:100,body:'rally',paint:null}
   function tuning(value){
     const settings={...defaults}
@@ -42,7 +42,11 @@ const Rally=(()=>{
       steer=Math.max(-1,Math.min(1,Math.sin(error)*4))
       gas=car.speed<(car.id===-1?191:166)-Math.abs(steer)*45?1:0
     }
-    const boost=now<car.boostUntil
+    const boost=car.boostHeld&&gas>=0&&car.charge>0
+    if(boost){
+      car.charge-=dt*100000/boostMs
+      if(car.charge<1e-8)car.charge=0
+    }
     const {turn,top,accel,drive}=car.setup
     const front=car.setup.frontGrip/100,rear=car.setup.rearGrip/100
     const pace=Math.min(1,Math.abs(car.speed)/220)
@@ -54,11 +58,11 @@ const Rally=(()=>{
     const slide=-steer*((drive==='rwd' ? .33*load/rear : 0)+Math.max(0,1-rear)*pace*1.6)
     car.slip+=(slide-car.slip)*Math.min(1,dt*7*rear)
     const traction=drive==='awd'?1:drive==='fwd' ? .94 : .9
-    const power=boost&&gas>=0?1:gas
+    const power=boost?1:gas
     const throttle=power*car.speed<0?450*(.6*front+.4*rear):260*accel/100*traction
     const limit=252*top/100
     const drag=power?throttle/(limit*1.03):1.9
-    car.speed+=(power*throttle+(boost&&gas>=0?235:0)-car.speed*drag)*dt
+    car.speed+=(power*throttle+(boost?235:0)-car.speed*drag)*dt
     car.speed=Math.max(-95,Math.min(limit*(boost?1.4:1),car.speed))
     car.x+=Math.cos(car.a+car.slip)*car.speed*dt
     car.y+=Math.sin(car.a+car.slip)*car.speed*dt
@@ -74,7 +78,7 @@ const Rally=(()=>{
         if(n<=from||n>to)continue
         const [x,y]=point(n),a=angle(n)
         const offset=(car.y-y)*Math.cos(a)-(car.x-x)*Math.sin(a)
-        if(offset>=chargeEdge)car.charge=Math.min(100,car.charge+100/(to-from))
+        if(offset>=chargeEdge)car.charge=Math.min(100,car.charge+5)
       }
     }
     car.furthest=Math.max(car.furthest,next)
@@ -102,19 +106,17 @@ const Rally=(()=>{
     return {x:x+(u-x)*f,y:y+(v-y)*f,a:a+Math.atan2(Math.sin(b-a),Math.cos(b-a))*f}
   }
   function applyInput(car,action,now,start){
-    if(action==='boost'&&start&&now>=start&&car.charge>=100&&now>=car.boostUntil){
-      car.charge=0
-      car.boostUntil=now+boostMs
-      car.speed=Math.max(0,car.speed)+65
-    }
     if(action==='reset'&&start&&now>=start)place(car,car.index)
     if(action.startsWith('drive:')){
-      ;[car.gas,car.steer]=action.slice(6).split(',').map(Number)
+      const [gas,steer,boost]=action.slice(6).split(',').map(Number)
+      car.gas=gas
+      car.steer=steer
+      car.boostHeld=boost===1
       car.until=now+450
     }
   }
   function step(car,ms,now){
-    if(car.until<now)car.gas=car.steer=0
+    if(car.until<now){car.gas=car.steer=0;car.boostHeld=false}
     advance(car,ms/1000,now)
   }
   // Both ends run the same fixed steps. Only the local clock advances the
@@ -159,7 +161,7 @@ const Rally=(()=>{
       cars=[];drivers.clear();mode='';start=clock=ended=0
     }
     function add(id,name,setup=defaults){
-      const car={id,name,setup,gas:0,steer:0,finish:0,charge:100,boostUntil:0,furthest:0}
+      const car={id,name,setup,gas:0,steer:0,finish:0,charge:100,boostHeld:false,furthest:0}
       place(car,-Math.floor(cars.length/2)*4,cars.length%2?17:-17)
       cars.push(car)
       return car
@@ -204,7 +206,7 @@ const Rally=(()=>{
         return
       }
       if(action==='start'&&mode==='multi'&&!start&&drivers.size>=2){start=now+3000;return}
-      const run=/^run:(\d{1,15}):(\d{1,6}):(boost|reset|drive:-?[01],-?[01]|)$/.exec(action)
+      const run=/^run:(\d{1,15}):(\d{1,6}):(reset|drive:-?[01],-?[01](?:,1)?|)$/.exec(action)
       if(run){
         const elapsed=Number(run[2])
         if(!start||Number(run[1])!==start||ended||car.finish||!['time','multi'].includes(mode)||
@@ -221,8 +223,8 @@ const Rally=(()=>{
         if(!start||!['time','multi'].includes(mode)||Number(legacy[1])<=(car.seq||0))return
         action=legacy[2]
       }
-      if(!/^(?:boost|reset|drive:-?[01],-?[01])$/.test(action))return
-      if(legacy||(mode==='bots'&&action.startsWith('drive:')))simulate(now)
+      if(!/^(?:reset|drive:-?[01],-?[01](?:,1)?)$/.test(action))return
+      if(legacy||action.startsWith('drive:'))simulate(now)
       if(car.finish||ended)return
       if(legacy){car.seq=Number(legacy[1]);car.applied=now}
       applyInput(car,action,now,start)
@@ -270,8 +272,8 @@ const Rally=(()=>{
       for(const p of drivers.keys())if(players.get(p.id)!==p||!near(p))remove(p)
       if(ended&&now-ended>20000)clear()
       simulate(now)
-      return {mode,start,ended,...(practice?{lap}:{}),cars:cars.map(({id,name,x,y,a,index,finish,charge,boostUntil,setup,speed,slip,gas,steer,until,furthest,seq,applied})=>
-        ({id,name,x,y,a,index,finish,charge,boostUntil,body:setup.body,paint:setup.paint,speed:Math.round(speed),
+      return {mode,start,ended,...(practice?{lap}:{}),cars:cars.map(({id,name,x,y,a,index,finish,charge,boostHeld,setup,speed,slip,gas,steer,until,furthest,seq,applied})=>
+        ({id,name,x,y,a,index,finish,charge,boostHeld,body:setup.body,paint:setup.paint,speed:Math.round(speed),
           ...(start&&(mode==='time'||mode==='multi')?{setup,speed,slip,gas,steer,until,furthest,seq,applied}:{})}))}
     }
     return {tick,command}
