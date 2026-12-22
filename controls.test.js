@@ -488,3 +488,17 @@ test('space toggles diving once per press and underwater scenery follows the riv
   assert.ok(faces.some(poly=>poly.every(p=>p[1]===290)))
   assert.ok(faces.some(poly=>poly.every(p=>p[1]===354)))
 })
+
+test('fish swim within the channel at different depths and turn over time',t=>{
+  const {context}=setupControls()
+  t.after(()=>players.clear())
+  const poses=vm.runInContext('Array.from({length:36},(_,n)=>Array.from({length:60},(_,t)=>fishPose(n,t)))',context)
+  for(const group of poses){
+    assert.notDeepEqual(group[0].pos,group[1].pos)
+    for(const {pos:[x,y,z],angle} of group){
+      const water=require('./world').riverAt(x,z)
+      assert.ok(water&&Number.isFinite(angle))
+      assert.ok(y>290&&y<290+water.depth)
+    }
+  }
+})

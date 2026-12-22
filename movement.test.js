@@ -572,7 +572,7 @@ test('hedgehog hunger controls pace, increases over time and permits apples only
   }
   players.clear()
   const [x,,z]=fruitCenter(0)
-  const place=hunger=>Object.assign(h,{x:x-61,z,angle:0,hunger,hungerUpdated:null})
+  const place=hunger=>Object.assign(h,{x,z:z-61,angle:Math.PI/2,hunger,hungerUpdated:null})
   const now=Date.now()
   apples[0].detached=now
   place(95);hunt(now)
@@ -908,4 +908,52 @@ test('swimming ashore surfaces the worm and disables diving on land',t=>{
   tick()
   assert.deepEqual(p.body.x,pos)
   assert.ok(!p.body.diving)
+})
+
+test('both bridges carry a dry worm across while swimmers drift underneath',t=>{
+  const {bridges,bridgeLength,riverAt}=require('./world')
+  assert.equal(bridges.length,2)
+  t.after(()=>players.clear())
+  for(const {x,z} of bridges){
+    const p=groundPlayer(0,x,z-bridgeLength-4,[0,0,1])
+    p.safeUntil=Infinity
+    for(let i=0;i<10;i++){command(p,'m1000,0');tick()}
+    assert.equal(p.body.bridge,true)
+    assert.ok(p.body.x[1]<255)
+    const atRest=p.body.x.slice()
+    command(p,'stop');command(p,'dive');tick()
+    assert.deepEqual(p.body.x,atRest)
+    assert.ok(!p.body.diving)
+    for(let i=0;i<12;i++){command(p,'m1000,0');tick()}
+    assert.equal(p.body.x[0],x)
+    assert.ok(p.body.x[2]>z+bridgeLength)
+    assert.equal(p.body.x[1],290)
+    assert.ok(!p.body.bridge)
+    const swimmer=groundPlayer(0,x+40,z,[1,0,0])
+    swimmer.safeUntil=Infinity
+    command(swimmer,'dive')
+    for(let i=0;i<15;i++)tick()
+    assert.ok(swimmer.body.x[0]<x-32)
+    assert.ok(swimmer.body.x[1]>318)
+    assert.ok(riverAt(swimmer.body.x[0],swimmer.body.x[2]))
+  }
+})
+
+test('hedgehogs stay on dry banks and ignore swimming worms',t=>{
+  const {hunt}=require('./server')
+  const {riverAt}=require('./world')
+  t.after(()=>players.clear())
+  const h=hedgehogs[0],p=groundPlayer(0,210,352,[1,0,0])
+  Object.assign(h,{x:210,z:321,angle:Math.PI/2,hunger:100})
+  hunt(100)
+  assert.ok(!riverAt(h.x,h.z))
+  assert.equal(h.target,null)
+  assert.equal(p.hedgehogBite,undefined)
+  p.body.x=[210,290,530]
+  for(let i=1;i<=80;i++){
+    hunt(100+i*90)
+    assert.ok(h.z<352)
+    assert.ok(!riverAt(h.x,h.z))
+    assert.ok(!riverAt(h.x+31*Math.cos(h.angle),h.z+31*Math.sin(h.angle)))
+  }
 })

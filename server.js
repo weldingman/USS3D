@@ -384,10 +384,10 @@ function dismount(p){
   leave(p,true)
   p.body={ground:true,x:[origin[0]+forward[0]*125,290,origin[2]+forward[2]*125],n:[0,-1,0],forward}
 }
-const {riverAt}=require('./world')
+const {riverAt,bridgeAt,bridgeHeight,bankLimits}=require('./world')
 function groundStep(p,walking){
   const [f,r]=walking?p.drive:[0,0],[a,,b]=p.body.forward
-  const [px,py,pz]=p.body.x,flow=riverAt(px,pz)
+  const [px,py,pz]=p.body.x,flow=p.body.bridge?null:riverAt(px,pz)
   const speed=2.25,drift=walking ? .6 : 1
   const x=px+speed*(a*f-b*r)+drift*(flow?.dx??0)
   const z=pz+speed*(b*f+a*r)+drift*(flow?.dz??0)
@@ -449,6 +449,14 @@ function groundStep(p,walking){
   }
   const scale=Math.min(1,1050/Math.hypot(x-270,z-425))
   const u=270+(x-270)*scale,v=425+(z-425)*scale
+  // Swimmers keep their depth under the span. Only a dry approach boards it.
+  const bridge=bridgeAt(u,v)
+  if(bridge&&(p.body.bridge||!flow&&Math.abs(v-bridge.z)>100)){
+    p.body.bridge=true
+    p.body.x=[u,290-bridgeHeight(v-bridge.z),v]
+    return false
+  }
+  delete p.body.bridge
   const water=riverAt(u,v)
   if(!water)delete p.body.diving
   const bottom=water?.depth??0
@@ -672,7 +680,7 @@ function command(p,s){
   if(inFlight(p.body?.peel??p.apple))return
   if(p.flight||p.falling&&p.body?.ground)return
   if(s==='dive'){
-    if(p.body?.ground&&p.apple<0&&riverAt(p.body.x[0],p.body.x[2]))p.body.diving=!p.body.diving
+    if(p.body?.ground&&!p.body.bridge&&p.apple<0&&riverAt(p.body.x[0],p.body.x[2]))p.body.diving=!p.body.diving
     return
   }
   if(s==='release'){releaseSwing(p);return}
@@ -877,6 +885,13 @@ function traceTail(p){
 const hedgehogs=grove.map(([x,,z],i)=>({
   x:x+260*Math.cos(i*2),z:z+260*Math.sin(i*2),angle:i*2,phase:i*2,target:null,chewUntil:0,hunger:60,hungerUpdated:null
 }))
+function keepOnBank(h){
+  const [north,south]=bankLimits(h.x)
+  if(h.z>north&&h.z<south){
+    h.z=h.z-north<south-h.z?north:south
+    h.angle=Math.cos(h.angle)>=0?0:Math.PI
+  }
+}
 function sheltered([x,,z]){
   return [noticeBoard,chessBoard,rallyIsland].some(([u,,v])=>Math.hypot(x-u,z-v)<=hedge.radius)
 }
@@ -899,14 +914,14 @@ function closestFood(h,prey,now,bite){
   const x=h.x+reach*Math.cos(h.angle),z=h.z+reach*Math.sin(h.angle)
   let best=null,range=bite?7.5:415
   function consider(source,loose,point,index){
-    if(sheltered(point))return
+    if(sheltered(point)||riverAt(point[0],point[2]))return
     const d=Math.hypot(point[0]-x,point[1]-290,point[2]-z)
     if(d>=range)return
     range=d
     best={source,loose,point,index}
   }
   for(const p of prey){
-    if(p.prickUntil>now||(p.body?.ground&&sheltered(p.body.x)))continue
+    if(p.prickUntil>now||(p.body?.ground&&(sheltered(p.body.x)||riverAt(p.body.x[0],p.body.x[2]))))continue
     for(const [j,point] of (p.exposed||p.links||[]).entries())if(!insideLink(p,j))consider(p,false,point,j)
     if(!p.exposed)consider(p,false,p.body.x,-1)
   }
@@ -940,6 +955,7 @@ function hunt(now){
   const prey=[...players.values()].filter(p=>(p.exposed||p.body?.ground&&!p.flight&&!p.falling)&&
     !(p.safeUntil>now)&&!p.duel)
   for(const [i,h] of hedgehogs.entries()){
+    keepOnBank(h)
     const elapsed=h.hungerUpdated===null?0:Math.max(0,now-h.hungerUpdated)
     h.hungerUpdated=now
     h.hunger=Math.min(100,h.hunger+elapsed/750)
@@ -969,6 +985,7 @@ function hunt(now){
     skirtHedge(h,x,z,speed,noticeBoard)
     skirtHedge(h,x,z,speed,chessBoard)
     skirtHedge(h,x,z,speed,rallyIsland)
+    keepOnBank(h)
     const hit=contact||closestFood(h,prey,now,true)
     if(!hit)continue
     h.chewUntil=now+360
@@ -1044,7 +1061,7 @@ function tick(){
     if(p.falling){drop(p);continue}
     if(p.body&&p.apple<0){
       const walking=p.walk>Date.now()
-      if(walking||p.body.ground&&riverAt(p.body.x[0],p.body.x[2])){
+      if(walking||p.body.ground&&!p.body.bridge&&riverAt(p.body.x[0],p.body.x[2])){
         for(let i=0;i<6;i++){
           if(p.body.ground){
             if(groundStep(p,walking))break

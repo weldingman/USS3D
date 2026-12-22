@@ -71,6 +71,29 @@ const World=(()=>{
     const dx=-speed/Math.hypot(1,slope)
     return {dx,dz:dx*slope,depth:Math.min(49,(1-Math.abs(f))*width*2)}
   }
+  const bridges=[{x:0,z:464},{x:890,z:690}]
+  const bridgeWidth=32,bridgeLength=136
+  function bridgeHeight(offset){
+    const t=Math.min(1,Math.abs(offset)/bridgeLength)
+    return 42*(1-t**4)
+  }
+  function bridgeAt(x,z){
+    return bridges.find(b=>Math.abs(x-b.x)<=bridgeWidth&&Math.abs(z-b.z)<bridgeLength)
+  }
+  // Sweep a 32-unit clearance around each river segment, including the snout.
+  function bankLimits(x){
+    let north=Infinity,south=-Infinity
+    for(let i=1;i<riverSections.length;i++){
+      const [a,b,r]=riverSections[i-1],[c,d,s]=riverSections[i]
+      if(x-32>a||x+32<c)continue
+      for(const u of [Math.min(a,x+32),Math.max(c,x-32)]){
+        const t=(u-a)/(c-a),z=b+(d-b)*t,w=r+(s-r)*t+32
+        north=Math.min(north,z-w)
+        south=Math.max(south,z+w)
+      }
+    }
+    return [north,south]
+  }
   const groundY=255
   const flightTime=i=>Math.sqrt(2*(groundY-fruitCenter(i)[1])/535)
   const landingTime=i=>flightTime(i)*1.36+.45
@@ -203,6 +226,6 @@ const joints=nodes.map(([x,y,z],i)=>{
     }
     if(x[1]>=290){x[1]=290;return {apple:-1}}
   }
-  return {riverAt,riverSections,bottomLayer,fruitRock,launchPoint,flightStep,grove,rallyIsland,nearRally,chessBoard,nearChess,nearBoard,hedge,noticeBoard,anchors,core,groundY,flightTime,landingTime,fruitCenter,onPeel,pickBlock,joints,radii,attach,crawl,bark,nodes,ends,points,cells,key,shape,dirs,route}
+  return {bridges,bridgeWidth,bridgeLength,bridgeHeight,bridgeAt,bankLimits,riverAt,riverSections,bottomLayer,fruitRock,launchPoint,flightStep,grove,rallyIsland,nearRally,chessBoard,nearChess,nearBoard,hedge,noticeBoard,anchors,core,groundY,flightTime,landingTime,fruitCenter,onPeel,pickBlock,joints,radii,attach,crawl,bark,nodes,ends,points,cells,key,shape,dirs,route}
 })()
 if(typeof module!=='undefined')module.exports=World

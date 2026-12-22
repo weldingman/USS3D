@@ -397,7 +397,7 @@ function connect(){
       el('hint').textContent='E · mine maapinnale  /  W · roni üles'
     }
     if(me.body?.ground){
-      el('mode').textContent='MAAPIND'
+      el('mode').textContent=me.body.bridge?'SILD':'MAAPIND'
       el('hint').textContent=fpv?'Liigu vastu õuna alumist plokki, et süüa · Tüvelt saad üles ronida':'B · liigu maapinnal ussi vaates'
     }
     if(i>=0)el('mode').textContent+=(state.ages[i]===null?' · KINNITUS '+World.anchors.filter(k=>!state.gone[i].includes(k)).length+'/3':flying(i)?' · KUKUB':' · MAAS')
@@ -469,7 +469,7 @@ function releaseSwing(){
   send('release')
 }
 function inRiver(){
-  return me?.body?.ground&&!me.flight&&!me.falling&&me.apple<0&&World.riverAt(me.body.x[0],me.body.x[2])
+  return me?.body?.ground&&!me.body.bridge&&!me.flight&&!me.falling&&me.apple<0&&World.riverAt(me.body.x[0],me.body.x[2])
 }
 el('dive').onclick=()=>{if(inRiver())send('dive')}
 el('eat').onclick=()=>{
@@ -1289,7 +1289,9 @@ function drawFPV(){
   else if(tree){
     drawWaterfall(origin,surface,visible,frameTime)
     drawRiver(origin,surface,visible,frameTime)
+    drawBridges(origin,surface,visible,eye)
   }
+  if(tree)drawFish(origin,surface,visible,eye,state.now+frameTime-state.received,submerged)
   if(tree&&visible(delta3(World.noticeBoard,origin),185)){
     drawHedge(origin,surface,visible)
     drawBoard(origin,surface,eye)
@@ -1448,7 +1450,7 @@ function drawFPV(){
   stroke('#62ffce');strokeWeight(2);circle(0,0,16);point(0,0)
   noStroke();fill('#091326df');rect(-124,height*.4-17,248,34,10)
   if(me.body?.ground&&!window.chessTable?.playing)orchardMap(axes)
-  fill('#ffffff');text(skin!==undefined?(targetBlock?(touchUI?'Hammusta':'Tühik · hammusta'):'Sihi õuna · R'):me.flight?'Lend':state.hedgehogs?.some(h=>h.target===id)?'Siil jälitab sind!':me.falling?'Kukud…':me.hanging?swingGuide():tree?(me.body.ground?(inRiver()?(me.body.diving?'↑ Pinnale':'↓ Sukeldu'):World.nearRally(me)?'Õunaralli · F':World.nearChess(me)?window.chessTable.hint():boardFace&&canWrite(boardFace.side)?'Klõpsa tahvlil':'Maapind'):me.body.limb<=3?'Tüvi':'Oks'):'↑  '+focus.label,0,height*.4)
+  fill('#ffffff');text(skin!==undefined?(targetBlock?(touchUI?'Hammusta':'Tühik · hammusta'):'Sihi õuna · R'):me.flight?'Lend':state.hedgehogs?.some(h=>h.target===id)?'Siil jälitab sind!':me.falling?'Kukud…':me.hanging?swingGuide():tree?(me.body.ground?(me.body.bridge?'Sild':inRiver()?(me.body.diving?'↑ Pinnale':'↓ Sukeldu'):World.nearRally(me)?'Õunaralli · F':World.nearChess(me)?window.chessTable.hint():boardFace&&canWrite(boardFace.side)?'Klõpsa tahvlil':'Maapind'):me.body.limb<=3?'Tüvi':'Oks'):'↑  '+focus.label,0,height*.4)
 }
 
 // Local coordinates: snout along +X, height above the grass along +Y.
@@ -1804,6 +1806,89 @@ function drawWaterfall(origin,surface,visible,ms){
   }
 }
 
+function drawBridges(origin,surface,visible,eye){
+  const {bridgeHeight,bridgeLength:L,bridgeWidth:W}=World
+  for(const bridge of World.bridges){
+    const [x,y,z]=delta3([bridge.x,290,bridge.z],origin)
+    if(!visible([x,y-25,z],160))continue
+    const p=(u,v,h=0)=>[x+u,y-bridgeHeight(v)-h,z+v]
+    const quad=(a,b,c,d,paint)=>surface([a,b,c,d],paint)
+    for(let i=0;i<32;i++){
+      const a=-L+i*L/16,b=a+L/16
+      const wood=['#c6854d','#d89b5c','#bb7445','#cc8b50'][i%4]
+      quad(p(-W,a),p(W,a),p(W,b),p(-W,b),wood)
+      quad(p(-W,a),p(W,a),p(W,a+.55),p(-W,a+.55),'#74422d')
+      quad(p(-W,a,-4),p(W,a,-4),p(W,b,-4),p(-W,b,-4),'#633c31')
+      for(const side of [-1,1]){
+        const u=side*W
+        quad(p(u,a),p(u,a,-4),p(u,b,-4),p(u,b),'#8f5432')
+        const sag=v=>19-4*Math.abs(Math.sin(v*Math.PI/34))
+        quad(p(u,a,sag(a)),p(u,b,sag(b)),p(u,b,sag(b)+1.6),p(u,a,sag(a)+1.6),'#edc586')
+      }
+    }
+    for(const side of [-1,1])for(let i=-4;i<=4;i++){
+      const u=side*(W-1),v=i*34
+      const base=p(u,v)[1],bottom=i%2===0?y+1:base+4
+      const ring=h=>[[-2,-2],[2,-2],[2,2],[-2,2]].map(([a,b])=>[x+u+a,h,z+v+b])
+      const low=ring(bottom),high=ring(base-22)
+      for(let j=0;j<4;j++){
+        const k=(j+1)%4
+        quad(low[j],low[k],high[k],high[j],['#895032','#6a392a','#a66539','#78402a'][j])
+      }
+      surface(high,'#ffcb7c')
+    }
+  }
+}
+
+// Each shoal swims an elongated loop in river coordinates. Server time
+// keeps the same fish together for observers above and below the water.
+function fishPose(n,time){
+  const school=Math.floor(n/3),slot=n%3-1
+  const phase=time*(.31+.027*(school%4))+school*2.39+slot*.21
+  function at(t){
+    const s=5+school*7.75+3.45*Math.sin(t)+slot*.34
+    const i=Math.floor(s),f=s-i
+    const [x,z,r]=riverSections[i],[u,v,w]=riverSections[i+1]
+    const lane=.31*Math.cos(t)+slot*.15
+    return [x+(u-x)*f,304+6*(n%4)+3*Math.sin(2*t+n),z+(v-z)*f+lane*(r+(w-r)*f)]
+  }
+  const pos=at(phase),next=at(phase+.02)
+  return {pos,angle:Math.atan2(next[2]-pos[2],next[0]-pos[0])}
+}
+function drawFish(origin,surface,visible,eye,ms,under){
+  const time=ms/1000
+  for(let n=0;n<36;n++){
+    const {pos,angle}=fishPose(n,time)
+    const [x,y,z]=delta3(pos,origin)
+    if(Math.hypot(x-eye[0],z-eye[2])>(under?225:520))continue
+    const level=under?y:289.5-origin[1]
+    if(!visible([x,level,z],16))continue
+    const c=Math.cos(angle),s=Math.sin(angle),size=.8+(n%3)*.18
+    const wag=3*Math.sin(time*8+n*7)
+    const p=(u,h,v)=>[x+size*(u*c-v*s),level-size*h,z+size*(u*s+v*c)]
+    const [back,side,belly]=[['#ba532b','#ff9747','#ffe1a0'],['#176f81','#54cfcb','#d0f7df'],['#995226','#ffca50','#fff2c2']][Math.floor(n/3)%3]
+    if(!under){
+      const flat=(poly,color)=>surface(poly,color,null,null,undefined,Infinity)
+      flat([p(-5,0,0),p(-12,0,wag-3),p(-12,0,wag+3)],back)
+      flat([p(8,0,0),p(2,0,3),p(-7,0,0),p(2,0,-3)],side)
+      flat([p(5,0,0),p(1,0,1),p(-3,0,0),p(1,0,-1)],belly)
+      continue
+    }
+    const nose=p(8,0,0),tail=p(-7,0,wag*.3)
+    const ring=[p(1,4,0),p(1,0,3),p(1,-3,0),p(1,0,-3)]
+    for(let j=0;j<4;j++){
+      const k=(j+1)%4
+      surface([nose,ring[j],ring[k]],j===1||j===2?belly:side)
+      surface([tail,ring[j],ring[k]],j===1||j===2?side:back)
+    }
+    surface([tail,p(-12,4,wag),p(-11,0,wag),p(-12,-4,wag)],side)
+    surface([p(-4,1,0),p(-3,6,0),p(2,3,0)],side)
+    const sign=(eye[2]-z)*c-(eye[0]-x)*s>0?1:-1
+    const eyePoint=(u,h)=>p(u,h,sign*2.15)
+    surface([eyePoint(3,.8),eyePoint(4,1.8),eyePoint(5,.8),eyePoint(4,-.2)],'#102c39')
+  }
+}
+
 // The underwater camera looks up at the moving surface and down at a stony bed.
 function drawRiverBed(eye,surface,visible,ms){
   const time=ms/1000
@@ -1905,6 +1990,12 @@ function orchardMap(axes,large=false){
   beginShape()
   for(const [x,z] of riverSections)vertex(...mapPoint([x,0,z]))
   endShape()
+  for(const bridge of World.bridges){
+    const [u,v]=mapPoint([bridge.x,0,bridge.z])
+    noStroke();fill('#693f2e');rect(u-3,v-9,6,18)
+    fill('#efb96c')
+    for(let i=0;i<9;i++)rect(u-2,v-9+i*2,4,1.65)
+  }
   textSize(11);textAlign(CENTER,CENTER)
   for(const [i,p] of grove.entries()){
     const [x,y]=mapPoint(p)
