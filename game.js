@@ -486,6 +486,7 @@ el('eat').onclick=()=>{
   send('bite:'+targetBlock.k+':'+targetBlock.dir.join(','))
 }
 window.addEventListener('keydown',e=>{
+  if(cave&&e.code==='Escape'){leaveCave();return}
   if(window.rallyUI?.open||window.chessTable?.open)return
   if(e.code==='KeyF'&&!e.repeat&&World.nearRally(me)){window.rallyUI?.enter();return}
   if(e.code==='Escape'&&window.chessTable?.playing){window.chessTable.close();return}
@@ -519,7 +520,7 @@ window.addEventListener('keydown',e=>{
     const index=keys.indexOf(e.code)
     if(index>=0){
       e.preventDefault()
-      if(!e.repeat){pressed.add(e.code);held=e.code;stepFPV(index>>1)}
+      if(!e.repeat){pressed.add(e.code);held=e.code;if(cave)cave.tap=e.code;stepFPV(index>>1)}
     }
     return
   }
@@ -1166,6 +1167,156 @@ function insideApple(){
   }
   pop()
 }
+// A private chamber at the waterfall. The orchard avatar waits at the entrance.
+const chamber=[
+  '###############',
+  '#*....#C#....*#',
+  '#.###.#.#.###.#',
+  '#.............#',
+  '###.###.###.###',
+  '#...#.....#...#',
+  '#.###.###.###.#',
+  '#......*......#',
+  '#.###.###.###.#',
+  '#.....#.#.....#',
+  '###.#.....#.###',
+  '#...###.###...#',
+  '#######E#######'
+]
+let cave=null,awayFromDoor=true,crowned=false
+function atCaveDoor(p){
+  if(!caveOpen||p?.apple!==-1||!p.body?.ground||p.flight||p.falling)return false
+  const [x,,z]=p.body.x
+  return x>=falls[0]-104&&Math.abs(z-falls[2]-159)<29
+}
+function leaveCave(){
+  cave=null
+  stopWalking()
+  lookYaw=-Math.PI/2
+  lookPitch=0
+}
+function caveStep(dx,dz){
+  const x=cave.x+dx,z=cave.z+dz,tile=chamber[z]?.[x]
+  if(!tile||tile==='#')return
+  if(tile==='E'){leaveCave();return}
+  if(tile==='C'&&!crowned&&cave.gems.size<3)return
+  cave.x=x
+  cave.z=z
+  if(tile==='*')cave.gems.add(x+','+z)
+  if(tile==='C')crowned=true
+}
+function caveBats(t){
+  return [[7+6*Math.sin(t*.00145),3],[7+6*Math.cos(t*.0012),7],[7+3*Math.sin(t*.002),10]]
+}
+function checkBats(t){
+  if(!crowned&&caveBats(t).some(([x,z])=>z===cave.z&&Math.abs(x-cave.x)<.65)){
+    cave.x=7
+    cave.z=11
+    cave.hit=t+1100
+    cave.next=t+450
+  }
+}
+function playCave(t){
+  const near=atCaveDoor(me)
+  if(!near)awayFromDoor=true
+  if(!fpv||!near){if(cave)leaveCave();return false}
+  if(!cave&&awayFromDoor){
+    awayFromDoor=false
+    stopWalking()
+    cave={x:7,z:11,gems:new Set(),next:0,hit:0}
+  }
+  if(!cave)return false
+  checkBats(t)
+  if((cave.tap||held)&&t>=cave.next){
+    const i=['KeyW','ArrowUp','KeyS','ArrowDown','KeyA','ArrowLeft','KeyD','ArrowRight'].indexOf(cave.tap||held)>>1
+    cave.tap=null
+    if(i>=0)caveStep(...[[0,-1],[0,1],[-1,0],[1,0]][i])
+    if(!cave)return false
+    cave.next=t+165
+    checkBats(t)
+  }
+  drawChamber(drawingContext,t)
+  return true
+}
+function drawChamber(ctx,t){
+  ctx.save()
+  ctx.fillStyle='#060913'
+  ctx.fillRect(-width/2,-height/2,width,height)
+  const size=Math.min(width/16,height/16)
+  ctx.scale(size,size)
+  ctx.textAlign='center'
+  ctx.textBaseline='middle'
+  ctx.font='bold .62px sans-serif'
+  ctx.fillStyle='#ffda87'
+  ctx.fillText(crowned?'Julguse kroon on sinu!':'Julgete koobas   ◆   '+cave.gems.size+' / 3',0,-7.35)
+  ctx.font='.48px sans-serif'
+  ctx.fillStyle='#b9e8ef'
+  ctx.fillText(crowned?'Mine tagasi rohelise noole juurde':t<cave.hit?'Nahkhiir tabas sind! Kristallid jäid alles.':
+    cave.gems.size===3?'Värav avanes! Haara kroon.':'Väldi nahkhiiri ja kogu kolm kristalli',0,-6.72)
+  function shape(color,points){
+    ctx.fillStyle=color
+    ctx.beginPath()
+    for(const [x,y] of points)ctx.lineTo(x,y)
+    ctx.closePath()
+    ctx.fill()
+  }
+  function dot(x,y,r,color){
+    ctx.fillStyle=color
+    ctx.beginPath()
+    ctx.arc(x,y,r,0,Math.PI*2)
+    ctx.fill()
+  }
+  ctx.translate(-7,-5.7)
+  for(const [z,row] of chamber.entries())for(const [x,tile] of [...row].entries()){
+    ctx.save()
+    ctx.translate(x,z)
+    const n=(x*31+z*13)%3
+    ctx.fillStyle=['#152239','#17263b','#142035'][n]
+    ctx.fillRect(-.51,-.51,1.02,1.02)
+    if(tile==='#'){
+      ctx.fillStyle='#242d49'
+      ctx.fillRect(-.5,-.5,1,1)
+      shape(['#445578','#37496a','#3e5072'][n],[[-.5,-.47],[.34,-.5],[.5,-.21],[.42,.26],[-.37,.32],[-.5,.1]])
+      shape('#55688a',[[-.5,-.47],[.34,-.5],[-.28,-.29]])
+    }else if(tile==='*'&&!crowned&&!cave.gems.has(x+','+z)){
+      ctx.translate(0,.06*Math.sin(t/300+x))
+      ctx.shadowColor='#36ffef'
+      ctx.shadowBlur=size*.42
+      shape('#38dacc',[[0,-.4],[.29,0],[0,.4],[-.29,0]])
+      shape('#caffff',[[0,-.4],[.06,0],[-.29,0]])
+    }else if(tile==='C'&&!crowned){
+      shape('#ffc552',[[-.38,-.24],[-.16,0],[0,-.36],[.16,0],[.38,-.24],[.29,.26],[-.29,.26]])
+      if(cave.gems.size<3){
+        ctx.fillStyle='#8892a6'
+        for(const u of [-.35,0,.35])ctx.fillRect(u-.045,-.5,.09,1)
+      }
+    }else if(tile==='E'){
+      shape('#81ffc5',[[-.12,-.36],[.12,-.36],[.12,0],[.36,0],[0,.4],[-.36,0],[-.12,0]])
+    }
+    ctx.restore()
+  }
+  if(!crowned)for(const [x,z] of caveBats(t)){
+    ctx.save()
+    ctx.translate(x,z)
+    const wing=.33*Math.sin(t/70+z)
+    for(const s of [-1,1])shape('#e577b6',[[0,0],[s*.55,wing],[s*.37,.24],[s*.21,.15],[0,.3]])
+    dot(0,0,.24,'#773968')
+    for(const s of [-1,1])dot(.1*s,-.02,.05,'#fff4b4')
+    ctx.restore()
+  }
+  ctx.translate(cave.x,cave.z)
+  ctx.shadowColor='#93ff86'
+  ctx.shadowBlur=size*.3
+  dot(0,0,.36,'#94ec69')
+  ctx.shadowBlur=0
+  for(const s of [-1,1]){
+    dot(.15*s,-.09,.12,'white')
+    dot(.15*s,-.11,.065,'#142238')
+  }
+  if(crowned)shape('#ffcd48',[[-.32,-.56],[-.13,-.39],[0,-.65],[.13,-.39],[.32,-.56],[.24,-.26],[-.24,-.26]])
+  ctx.restore()
+}
+
 function draw(){
   boardFace=null
   window.rallyUI?.clear()
@@ -1179,6 +1330,7 @@ function draw(){
   unit=tree?min(width/850,height/735):min(width/550,height/560)
   origin=[width/2,height/2]
   translate(...origin)
+  if(playCave(performance.now()))return
   if(fpv&&!falling)return drawFPV()
   if(me.body?.ground&&!me.flight){targets=[];return orchardMap(surfaceAxes(),true)}
   scale(unit)
@@ -1255,6 +1407,7 @@ function updateMotion(previous){
 const pressed=new Set()
 let freeMouse=false
 function stopWalking(){
+  if(cave&&document.hidden)cave.tap=null
   resetStick()
   pressed.clear()
   held=null
@@ -1273,6 +1426,7 @@ el('mouseMode').onclick=()=>{
   mouseMode()
 }
 el('fpv').onclick=()=>{
+  if(cave)leaveCave()
   if(window.chessTable?.playing)window.chessTable.close()
   stopWalking()
   closePaper()
@@ -1347,6 +1501,7 @@ function selectExit(direction){
   return exits().map(p=>({...p,score:dot3(p.v,direction)})).sort((a,b)=>b.score-a.score)[0]
 }
 function stepFPV(index){
+  if(cave)return
   if(me.falling||me.flight)return
   if(me.apple<0){
     const active=(k,a)=>Number(pressed.has(k)||pressed.has(a))

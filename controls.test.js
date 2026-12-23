@@ -702,3 +702,31 @@ test('only watching the rear inscription to completion reveals the cave',()=>{
   assert.equal(run('reading'),0)
   assert.equal(run('caveOpen'),true)
 })
+
+test('the revealed cave is reachable and the three crystals unlock the crown',()=>{
+  const {context}=setupControls()
+  const run=code=>vm.runInContext(code,context)
+  run('me={apple:-1,body:{ground:true,x:[1298,290,584]}}')
+  assert.ok(Math.hypot(1298-270,584-425)<1050)
+  assert.equal(run('atCaveDoor(me)'),false)
+  assert.equal(run('caveOpen=true;atCaveDoor(me)'),true)
+  run('cave={x:7,z:2,gems:new Set()};caveStep(0,-1)')
+  assert.equal(run('cave.z'),2)
+  run('cave.x=6;cave.z=7;caveStep(1,0);checkBats(Math.PI/.0024)')
+  assert.equal(run('cave.z'),11)
+  assert.equal(run('cave.gems.size'),1)
+  run(`
+    cave.gems.clear()
+    function walkRoute(route){
+      for(const dir of route){
+        const [dx,dz]={u:[0,-1],d:[0,1],l:[-1,0],r:[1,0]}[dir]
+        caveStep(dx,dz)
+      }
+    }
+    walkRoute('ulluuurrlllllluurruulluuddrrrrrrrrrrrruuddlllllluu')
+  `)
+  assert.equal(run('cave.gems.size'),3)
+  assert.equal(run('crowned'),true)
+  run('cave.x=7;cave.z=11;caveStep(0,1)')
+  assert.equal(run('cave'),null)
+})
