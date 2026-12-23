@@ -971,9 +971,9 @@ test('touch maze input survives short taps, holds and downward movement at the e
   assert.ok(run('cave.x===7&&cave.z===10'))
   run('playCave(390);playCave(560)')
   assert.ok(run('cave.x===6&&cave.z===10'))
-  run("press('KeyD');playCave(580);playCave(910)")
+  run("press('KeyD');playCave(580);playCave(759)")
   assert.equal(run('cave.x'),7)
-  run('playCave(970);lift();playCave(1180)')
+  run('playCave(760);lift();playCave(1180)')
   assert.equal(run('cave.x'),8)
   run(`
     press('KeyD')

@@ -1328,8 +1328,7 @@ function playCave(t){
     const step=cave.steps.shift()
     const repeat=cave.padKey&&t>=cave.repeatAt
     const direction=step||cave.tap||(repeat?cave.padKey:held)
-    if(step&&step===cave.padKey)cave.repeatAt=t+380
-    else if(repeat)cave.repeatAt=t+180
+    if((step&&step===cave.padKey)||repeat)cave.repeatAt=t+180
     if(direction){
       const i=['KeyW','ArrowUp','KeyS','ArrowDown','KeyA','ArrowLeft','KeyD','ArrowRight'].indexOf(direction)>>1
       cave.tap=null
