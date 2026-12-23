@@ -592,7 +592,8 @@ function caveCommand(p,action){
   if(!Array.isArray(step))return
   const tile=moveCave(run,...step)
   if(tile==='C'){
-    if(run.storm)p.sapphire=true
+    if(run.shadow)p.emerald=true
+    else if(run.storm)p.sapphire=true
     else if(run.hard)p.ruby=true
     else p.crowned=true
   }

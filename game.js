@@ -590,7 +590,7 @@ arena.onpointerup=e=>{
   drag=null
 }
 arena.onlostpointercapture=e=>{if(drag?.id===e.pointerId)drag=null}
-function worm(x,y,r,c,hasCrown,ruby,sapphire){
+function worm(x,y,r,c,hasCrown,ruby,sapphire,emerald){
   noStroke();fill('#09233a');circle(x,y,r*2.35)
   fill(c);circle(x,y,r*2)
   for(const a of [-.38,.38]){
@@ -606,6 +606,7 @@ function worm(x,y,r,c,hasCrown,ruby,sapphire){
     beginShape()
     for(const [u,v] of [[-.7,-1.45],[-.3,-1.12],[0,-1.7],[.3,-1.12],[.7,-1.45],[.55,-.75],[-.55,-.75]])vertex(u,v)
     endShape(CLOSE)
+    if(emerald){noStroke();fill('#0cfa79');circle(0,-1.47,.24)}
     if(sapphire){noStroke();fill('#32bfff');for(const u of [-.41,.41])circle(u,-1,.22)}
     if(ruby){noStroke();fill('#ed1038');circle(0,-1.05,.36)}
     pop()
@@ -1063,7 +1064,7 @@ function orchard(){
         [path[i][0]*10,(path[i][1]-3)*10,path[i][2]*10])):project(delta3(path[i],grove[p.tree]))
       segment(u,v,10-3*i/path.length,colors[p.id])
     }
-    worm(x,y,14,colors[p.id],p.crowned,p.ruby,p.sapphire)
+    worm(x,y,14,colors[p.id],p.crowned,p.ruby,p.sapphire,p.emerald)
     nameTag(p,x,y-30-(p.crowned?14:0))
   }
 }
@@ -1169,7 +1170,7 @@ function insideApple(){
       }
     })
     const [x,y]=projectCell(p.pos)
-    worm(x,y,23,colors[p.id],p.crowned,p.ruby,p.sapphire)
+    worm(x,y,23,colors[p.id],p.crowned,p.ruby,p.sapphire,p.emerald)
     nameTag(p,x,y-40-(p.crowned?23:0))
   }
   // The axis guide follows the same camera as the fruit.
@@ -1204,10 +1205,17 @@ function caveStep(dx,dz){
 }
 function hotTile(x,z,t){
   if(cave.won||cave.map[z][x]!=='~')return false
+  if(cave.shadow)return (t+180*x+300*z)%1800<1050
   const phase=t+350*x+170*z
   return cave.storm?phase%2100<1150:phase%2800<1350
 }
 function caveBats(t){
+  if(cave.shadow)return [
+    [1,5+2*Math.sin(t*.0034)],[13,5+2*Math.cos(t*.0034)],
+    [7+6*Math.cos(t*.0021),3],[7+4*Math.sin(t*.0028),7],
+    [3+2*Math.cos(t*.0045),5],[11+2*Math.sin(t*.0045),5],
+    [4+3*Math.sin(t*.0032),9],[10+3*Math.cos(t*.0032),9]
+  ]
   if(cave.storm)return [
     [1,6+3*Math.sin(t*.003)],[13,6+3*Math.cos(t*.003)],
     [7+6*Math.cos(t*.0019),3],[7+6*Math.sin(t*.002),9],
@@ -1268,13 +1276,15 @@ function drawChamber(ctx,t){
   ctx.textBaseline='middle'
   ctx.font='bold .62px sans-serif'
   ctx.fillStyle='#ffda87'
-  const {hard,storm,won,required,gems}=cave
-  const title=storm?'Tormikoobas':hard?'Tulekoobas':'Julgete koobas'
-  ctx.fillText(won?(storm?'Safiirid säravad su kroonil!':hard?'Rubiin kaunistab sinu krooni!':'Julguse kroon on sinu!'):
+  const {hard,storm,shadow,won,required,gems}=cave
+  const title=shadow?'Varjukoobas':storm?'Tormikoobas':hard?'Tulekoobas':'Julgete koobas'
+  ctx.fillText(won?(shadow?'Smaragdid säravad su kroonil!':storm?'Safiirid säravad su kroonil!':hard?'Rubiin kaunistab sinu krooni!':'Julguse kroon on sinu!'):
     title+'   ◆   '+gems.size+' / '+required,0,-7.35)
   ctx.font='.48px sans-serif'
   ctx.fillStyle='#b9e8ef'
   const hint=won?'Mine tagasi rohelise noole juurde':
+    shadow?(t<cave.hit?(cave.burned?'Ogad! Smaragdid jäid alles.':'Nahkhiir! Smaragdid jäid alles.'):
+      gems.size===required?'Värav avanes! Leia varjude silm.':'Kogu 9 smaragdi. Oota, kuni ogad peituvad.'):
     storm?(t<cave.hit?(cave.burned?'Välk tabas sind! Safiirid jäid alles.':'Nahkhiir! Safiirid jäid alles.'):
       gems.size===required?'Värav avanes! Leia tormisüda.':'Kogu 7 safiiri. Astu tumedale välguplaadile.'):
     t<cave.hit?(cave.burned?'Laava! Rubiinid jäid alles.':hard?'Nahkhiir! Rubiinid jäid alles.':'Nahkhiir tabas sind! Kristallid jäid alles.'):
@@ -1304,23 +1314,30 @@ function drawChamber(ctx,t){
     if(tile==='#'){
       ctx.fillStyle='#242d49'
       ctx.fillRect(-.5,-.5,1,1)
-      shape((storm?['#353688','#383076','#49459a']:hard?['#713645','#582b41','#66394c']:['#445578','#37496a','#3e5072'])[n],[[-.5,-.47],[.34,-.5],[.5,-.21],[.42,.26],[-.37,.32],[-.5,.1]])
-      shape(hard?'#b25d53':'#55688a',[[-.5,-.47],[.34,-.5],[-.28,-.29]])
+      shape((shadow?['#19483f','#1a3941','#20554e']:storm?['#353688','#383076','#49459a']:hard?['#713645','#582b41','#66394c']:['#445578','#37496a','#3e5072'])[n],[[-.5,-.47],[.34,-.5],[.5,-.21],[.42,.26],[-.37,.32],[-.5,.1]])
+      shape(shadow?'#419477':hard?'#b25d53':'#55688a',[[-.5,-.47],[.34,-.5],[-.28,-.29]])
     }else if(tile==='~'){
       const hot=hotTile(x,z,t)
-      ctx.fillStyle=storm?(hot?'#6462ff':'#211941'):hot?'#ff521b':'#432537'
+      ctx.fillStyle=shadow?(hot?'#963256':'#163337'):storm?(hot?'#6462ff':'#211941'):hot?'#ff521b':'#432537'
       ctx.fillRect(-.46,-.46,.92,.92)
-      if(storm)shape(hot?'#ecffff':'#72659c',[[.18,-.43],[-.3,.04],[0,.04],[-.18,.43],[.3,-.08],[0,-.08]])
+      if(shadow){
+        for(const u of [-.28,0,.28])shape(hot?'#fff3da':'#649886',
+          [[u-.14,.32],[u,hot?-.39:.21],[u+.14,.32]])
+      }else if(storm)shape(hot?'#ecffff':'#72659c',[[.18,-.43],[-.3,.04],[0,.04],[-.18,.43],[.3,-.08],[0,-.08]])
       else for(const h of [-.2,.12])shape(hot?'#ffe46a':'#995048',
         [[-.4,h],[0,h-.1],[.4,h],[.4,h+.1],[0,h+.04],[-.4,h+.1]])
     }else if(tile==='*'&&!won&&!cave.gems.has(x+','+z)){
       ctx.translate(0,.06*Math.sin(t/300+x))
-      ctx.shadowColor=storm?'#49acff':hard?'#ff3141':'#36ffef'
+      ctx.shadowColor=shadow?'#00ff82':storm?'#49acff':hard?'#ff3141':'#36ffef'
       ctx.shadowBlur=size*.42
-      shape(storm?'#349bff':hard?'#ff244a':'#38dacc',[[0,-.4],[.29,0],[0,.4],[-.29,0]])
+      shape(shadow?'#0cfa79':storm?'#349bff':hard?'#ff244a':'#38dacc',[[0,-.4],[.29,0],[0,.4],[-.29,0]])
       shape('#caffff',[[0,-.4],[.06,0],[-.29,0]])
     }else if(tile==='C'&&!won){
-      if(storm){
+      if(shadow){
+        shape('#73ffae',[[-.44,0],[0,-.32],[.44,0],[0,.32]])
+        dot(0,0,.19,'#071424')
+        dot(.06,-.06,.06,'white')
+      }else if(storm){
         dot(0,0,.4,'#894cff')
         shape('#ddffff',[[0,-.4],[.32,0],[0,.4],[-.32,0]])
       }else if(hard){
@@ -1355,6 +1372,7 @@ function drawChamber(ctx,t){
     dot(.15*s,-.11,.065,'#142238')
   }
   if(crowned)shape('#ffcd48',[[-.32,-.56],[-.13,-.39],[0,-.65],[.13,-.39],[.32,-.56],[.24,-.26],[-.24,-.26]])
+  if(me.emerald||shadow&&won)dot(0,-.55,.09,'#0cfa79')
   if(me.sapphire||storm&&won)for(const u of [-.19,.19])dot(u,-.37,.07,'#32bfff')
   if(me.ruby||hard&&won)dot(0,-.38,.11,'#ff1544')
   ctx.restore()
@@ -1917,11 +1935,17 @@ const riddles=[[
   'peitub seal kivide vahel.',
   'Astu, kui välk kustub.'
 ],[
-  'Safiir, kas mäletad veel,',
-  'kus jõgi hüppab kaljult?',
-  'Seal magab kivis kõu.',
-  'Kas leiad taas üles',
-  'seitse sinist tähte?'
+  'Safiir, kus langeb jõgi,',
+  'aga tõusevad ogad?',
+  'Seal valvab varjude silm',
+  'üheksat rohelist tähte.',
+  'Astu, kui ogad peituvad.'
+],[
+  'Smaragd, kas tunned teed',
+  'sinna, kus vesi möirgab?',
+  'Kaheksa tiivapaari',
+  'valvavad varjude silma.',
+  'Kas pääsed neist mööda?'
 ]]
 let riddle=riddles[0],writingTime=0
 let restingAt=null,restStart=0,lastReadingFrame=0,reading=0,caveOpen=false
@@ -1958,7 +1982,7 @@ function watchBoard(now,looking){
     return
   }
   if(!reading){
-    riddle=riddles[me.sapphire?3:World.caveLevel(me)]
+    riddle=riddles[me.emerald?4:World.caveLevel(me)]
     writingTime=riddle.join('').length*55
   }
   reading+=lastReadingFrame?Math.min(100,now-lastReadingFrame):1
@@ -2761,7 +2785,7 @@ function originForTail(skin){
 }
 
 // Submit the body to the same perspective and depth pass as the scenery.
-function drawCrown(center,r,up,right,heading,surface,ruby,sapphire){
+function drawCrown(center,r,up,right,heading,surface,ruby,sapphire,emerald){
   const point=(i,h,w)=>center.map((v,k)=>{
     const a=i*Math.PI/6
     return v+r*(up[k]*h+w*(right[k]*Math.sin(a)+heading[k]*Math.cos(a)))
@@ -2769,6 +2793,8 @@ function drawCrown(center,r,up,right,heading,surface,ruby,sapphire){
   for(let i=0;i<12;i++){
     const a=point(i,1.08,.64),b=point(i+1,1.08,.64)
     surface([point(i,.76,.68),point(i+1,.76,.68),b,a],i%2?'#f4a51c':'#ffce38')
+    if(emerald&&i%2===0)surface([point(i+.6,1.48,.79),point(i+1,1.86,.8),
+      point(i+1.4,1.48,.79),point(i+1,1.32,.81)],'#0cfa79')
     if(ruby&&i%2===0)surface([point(i,1.08,.72),point(i+1,1.42,.82),
       point(i+2,1.08,.72),point(i+1,.84,.75)],sapphire&&i%4===0?'#32bfff':'#ed1038')
     if(i%2===0)surface([a,point(i+2,1.08,.64),point(i+1,1.68,.78)],'#ffe577')
@@ -2807,7 +2833,7 @@ function drawWorm3D(player,head,origin,surface,camera,visible,axes,eye,tags,loca
     const face=norm3(add3(heading,up.map(v=>v*1.1)))
     const detail=view[2]<radius*36
     sphereMesh(center,headRadius,shade,detail?14:8)
-    if(player.crowned)drawCrown(center,headRadius,up,right,heading,surface,player.ruby,player.sapphire)
+    if(player.crowned)drawCrown(center,headRadius,up,right,heading,surface,player.ruby,player.sapphire,player.emerald)
     for(const sign of [-1,1]){
       const offset=norm3(face.map((v,i)=>v+sign*.49*right[i]))
       const eyeCenter=center.map((v,i)=>v+offset[i]*headRadius*.96)

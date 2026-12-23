@@ -288,6 +288,21 @@ const joints=nodes.map(([x,y,z],i)=>{
     '#*..#.....#..*#',
     '#######E#######'
   ]
+  const shadowChamber=[
+    '###############',
+    '#*....#C#....*#',
+    '###~#~#~#~#~###',
+    '#......*......#',
+    '#~###~###~###~#',
+    '#..*..#.#..*..#',
+    '#.#..~#.#~..#.#',
+    '#*...~~~.....*#',
+    '#.#~###~###~#.#',
+    '#.............#',
+    '###~#~###~#~###',
+    '#..*#.....#*..#',
+    '#######E#######'
+  ]
   const falls=[1396,290,425]
   function atCaveDoor(p){
     if(p?.apple!==-1||!p.body?.ground||p.flight||p.falling)return false
@@ -295,13 +310,13 @@ const joints=nodes.map(([x,y,z],i)=>{
     return x>=falls[0]-104&&Math.abs(z-falls[2]-159)<29
   }
   function caveLevel(player){
-    return player?.ruby?2:player?.crowned?1:0
+    return player?.sapphire?3:player?.ruby?2:player?.crowned?1:0
   }
   function newCave(player){
     const level=caveLevel(player)
-    const map=[chamber,fireChamber,stormChamber][level]
-    const hard=level===1,storm=level===2
-    return {x:7,z:11,gems:new Set(),map,hard,storm,required:map.join('').split('*').length-1,won:false}
+    const map=[chamber,fireChamber,stormChamber,shadowChamber][level]
+    const hard=level===1,storm=level===2,shadow=level===3
+    return {x:7,z:11,gems:new Set(),map,hard,storm,shadow,required:map.join('').split('*').length-1,won:false}
   }
   function moveCave(run,dx,dz){
     const x=run.x+dx,z=run.z+dz,tile=run.map[z]?.[x]
