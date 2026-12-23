@@ -273,15 +273,35 @@ const joints=nodes.map(([x,y,z],i)=>{
     '#.....#.#.....#',
     '#######E#######'
   ]
+  const stormChamber=[
+    '###############',
+    '#*..#..C..#..*#',
+    '#.#~###~###~#.#',
+    '#.............#',
+    '#.###~###~###.#',
+    '#..*..#.#..*..#',
+    '#.###.#.#.###.#',
+    '#.~...~*~...~.#',
+    '#.###~###~###.#',
+    '#.............#',
+    '#~###.#~#.###~#',
+    '#*..#.....#..*#',
+    '#######E#######'
+  ]
   const falls=[1396,290,425]
   function atCaveDoor(p){
     if(p?.apple!==-1||!p.body?.ground||p.flight||p.falling)return false
     const [x,,z]=p.body.x
     return x>=falls[0]-104&&Math.abs(z-falls[2]-159)<29
   }
-  function newCave(hard=false){
-    const map=hard?fireChamber:chamber
-    return {x:7,z:11,gems:new Set(),map,hard,required:map.join('').split('*').length-1,won:false}
+  function caveLevel(player){
+    return player?.ruby?2:player?.crowned?1:0
+  }
+  function newCave(player){
+    const level=caveLevel(player)
+    const map=[chamber,fireChamber,stormChamber][level]
+    const hard=level===1,storm=level===2
+    return {x:7,z:11,gems:new Set(),map,hard,storm,required:map.join('').split('*').length-1,won:false}
   }
   function moveCave(run,dx,dz){
     const x=run.x+dx,z=run.z+dz,tile=run.map[z]?.[x]
@@ -292,6 +312,6 @@ const joints=nodes.map(([x,y,z],i)=>{
     if(tile==='*')run.gems.add(x+','+z)
     return tile
   }
-  return {chamber,falls,atCaveDoor,newCave,moveCave,setThaw,iceEdge,channelAt,weather,bridges,bridgeWidth,bridgeLength,bridgeHeight,bridgeAt,bankLimits,riverAt,riverSections,bottomLayer,fruitRock,launchPoint,flightStep,grove,rallyIsland,nearRally,chessBoard,nearChess,nearBoard,hedge,noticeBoard,anchors,core,groundY,flightTime,landingTime,fruitCenter,onPeel,pickBlock,joints,radii,attach,crawl,bark,nodes,ends,points,cells,key,shape,dirs,route}
+  return {chamber,falls,atCaveDoor,caveLevel,newCave,moveCave,setThaw,iceEdge,channelAt,weather,bridges,bridgeWidth,bridgeLength,bridgeHeight,bridgeAt,bankLimits,riverAt,riverSections,bottomLayer,fruitRock,launchPoint,flightStep,grove,rallyIsland,nearRally,chessBoard,nearChess,nearBoard,hedge,noticeBoard,anchors,core,groundY,flightTime,landingTime,fruitCenter,onPeel,pickBlock,joints,radii,attach,crawl,bark,nodes,ends,points,cells,key,shape,dirs,route}
 })()
 if(typeof module!=='undefined')module.exports=World
