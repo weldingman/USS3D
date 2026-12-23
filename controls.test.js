@@ -948,32 +948,44 @@ test('touch maze input survives short taps, holds and downward movement at the e
     ws=new WebSocket()
     caveOpen=true
     drawChamber=()=>{}
+    caveBats=()=>[]
     var drawingContext={}
-    stick.getBoundingClientRect=()=>({left:0,top:0,width:100,height:100})
-    stick.setPointerCapture=()=>{}
-    const finger={pointerId:1,pointerType:'touch',clientX:50,clientY:90,stopPropagation(){}}
+    mazePad.setPointerCapture=()=>{}
+    mazePad.querySelector=()=>null
+    mazePad.contains=button=>!!button
+    const arrow=key=>({dataset:{key},classList:{add(){}}})
+    const finger={pointerId:1,pointerType:'touch',stopPropagation(){},preventDefault(){}}
+    const press=key=>mazePad.onpointerdown({...finger,target:arrow(key)})
+    const lift=()=>mazePad.onpointerup(finger)
+    const tap=key=>{press(key);lift()}
     playCave(0)
-    stick.onpointerdown(finger)
+    tap('KeyS')
     playCave(10)
-    playCave(210)
   `)
   assert.equal(run('viewButton.textContent'),'Välju koopast')
-  assert.ok(run('cave&&cave.z===11'))
+  assert.ok(run('cave&&cave.z===11&&stick.hidden&&!mazePad.hidden'))
   pulse()
   assert.equal(p.walk,0)
+  // Two quick taps before the first frame must turn the corner in order.
+  run("tap('KeyW');tap('KeyA');playCave(220)")
+  assert.ok(run('cave.x===7&&cave.z===10'))
+  run('playCave(390);playCave(560)')
+  assert.ok(run('cave.x===6&&cave.z===10'))
+  run("press('KeyD');playCave(580);playCave(910)")
+  assert.equal(run('cave.x'),7)
+  run('playCave(970);lift();playCave(1180)')
+  assert.equal(run('cave.x'),8)
   run(`
-    stick.onpointermove({...finger,clientY:10})
-    stick.onpointerup(finger)
-    playCave(220)
-    playCave(390)
+    press('KeyD')
+    playCave(1200)
+    document.elementFromPoint=()=>arrow('KeyW')
+    mazePad.onpointermove(finger)
+    lift()
+    playCave(1370)
   `)
-  assert.equal(run('cave.z'),10)
-  run('stick.onpointerdown({...finger,clientX:10,clientY:50});playCave(400);playCave(570)')
-  assert.equal(run('cave.x'),5)
-  run('stick.onpointerup(finger);playCave(800)')
-  assert.equal(run('cave.x'),5)
-  run('stick.onpointerdown({...finger,clientX:90,clientY:50});stick.onpointercancel({...finger,type:"pointercancel"});playCave(900)')
-  assert.equal(run('cave.x'),5)
-  assert.ok(run('viewButton.onclick();!cave&&!caveOpen&&fpv'))
+  assert.ok(run('cave.x===9&&cave.z===9'))
+  run("press('KeyA');mazePad.onpointercancel({...finger,type:'pointercancel'});playCave(1600)")
+  assert.equal(run('cave.x'),9)
+  assert.ok(run('viewButton.onclick();!cave&&!caveOpen&&fpv&&mazePad.hidden&&!stick.hidden'))
   assert.equal(run('viewButton.textContent'),'Üldvaade')
 })

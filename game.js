@@ -420,7 +420,7 @@ function connect(){
     }
     if(cave?.touch){
       el('mode').textContent='KOOBAS'
-      el('hint').textContent='Puuduta kangi serva üheks sammuks või hoia liikumiseks.'
+      el('hint').textContent='Üks puudutus = üks samm · Hoia noolt, et liikuda pidevalt.'
     }
     if(me.apple<0&&!me.flight&&!cave)el('mode').textContent+=' · '+Math.round(-6+weather.thaw*20)+' °C'
     if(me.trailing)el('mode').textContent+=' · ÕUNAS '+me.trailing.cells.length+' LÜLI'
@@ -1192,7 +1192,53 @@ let cave=null,awayFromDoor=true,crowned=false
 function atCaveDoor(p){
   return caveOpen&&World.atCaveDoor(p)
 }
+const mazePad=el('mazePad')
+function clearPad(){
+  mazePad.querySelector?.('.active')?.classList.remove('active')
+  if(cave){
+    cave.padPointer=null
+    cave.padKey=null
+    cave.steps=[]
+  }
+}
+function pressArrow(button){
+  const key=button?.dataset?.key
+  if(!key||key===cave.padKey)return
+  mazePad.querySelector('.active')?.classList.remove('active')
+  button.classList.add('active')
+  cave.padKey=key
+  // Buffer a quick second tap so a turn survives the movement cooldown.
+  if(cave.steps.length===2)cave.steps.pop()
+  cave.steps.push(key)
+  cave.repeatAt=Infinity
+}
+mazePad.onpointerdown=e=>{
+  e.stopPropagation()
+  if(!cave?.touch||!e.target.dataset.key)return
+  e.preventDefault()
+  cave.padPointer=e.pointerId
+  mazePad.setPointerCapture(e.pointerId)
+  pressArrow(e.target)
+}
+mazePad.onpointermove=e=>{
+  if(cave?.padPointer!==e.pointerId)return
+  const button=document.elementFromPoint(e.clientX,e.clientY)
+  if(mazePad.contains(button))pressArrow(button)
+  else{
+    mazePad.querySelector('.active')?.classList.remove('active')
+    cave.padKey=null
+  }
+}
+mazePad.onpointerup=mazePad.onlostpointercapture=mazePad.onpointercancel=e=>{
+  if(cave?.padPointer!==e.pointerId)return
+  mazePad.querySelector('.active')?.classList.remove('active')
+  cave.padPointer=cave.padKey=null
+  if(e.type==='pointercancel')cave.steps=[]
+}
 function updateViewButton(){
+  clearPad()
+  mazePad.hidden=!cave?.touch
+  stick.hidden=!fpv||!!cave?.touch
   el('fpv').textContent=cave?.touch?'Välju koopast':(touchUI?'':'B · ')+(fpv?'Üldvaade':'FPV')
 }
 function leaveCave(){
@@ -1253,6 +1299,7 @@ function checkCaveHazards(t){
   if(cave.won)return
   const burned=hotTile(cave.x,cave.z,t)
   if(burned||caveBats(t).some(([x,z])=>Math.hypot(x-cave.x,z-cave.z)<.65)){
+    clearPad()
     cave.burned=burned
     send('cave:hit')
     cave.x=7
@@ -1277,14 +1324,20 @@ function playCave(t){
   }
   if(!cave)return false
   checkCaveHazards(t)
-  const direction=cave.tap||cave.stick||held
-  if(direction&&t>=cave.next){
-    const i=['KeyW','ArrowUp','KeyS','ArrowDown','KeyA','ArrowLeft','KeyD','ArrowRight'].indexOf(direction)>>1
-    cave.tap=null
-    const moved=i>=0&&caveStep(...[[0,-1],[0,1],[-1,0],[1,0]][i])
-    if(!cave)return false
-    if(moved!==false)cave.next=t+165
-    checkCaveHazards(t)
+  if(t>=cave.next){
+    const step=cave.steps.shift()
+    const repeat=cave.padKey&&t>=cave.repeatAt
+    const direction=step||cave.tap||(repeat?cave.padKey:held)
+    if(step&&step===cave.padKey)cave.repeatAt=t+380
+    else if(repeat)cave.repeatAt=t+180
+    if(direction){
+      const i=['KeyW','ArrowUp','KeyS','ArrowDown','KeyA','ArrowLeft','KeyD','ArrowRight'].indexOf(direction)>>1
+      cave.tap=null
+      const moved=i>=0&&caveStep(...[[0,-1],[0,1],[-1,0],[1,0]][i])
+      if(!cave)return false
+      if(moved!==false)cave.next=t+165
+      checkCaveHazards(t)
+    }
   }
   drawChamber(drawingContext,t)
   return true
@@ -1293,7 +1346,15 @@ function drawChamber(ctx,t){
   ctx.save()
   ctx.fillStyle='#060913'
   ctx.fillRect(-width/2,-height/2,width,height)
-  const size=Math.min(width/16,height/16)
+  let w=width,h=height
+  if(cave.touch){
+    const side=width>height
+    mazePad.classList.toggle('side',side)
+    if(side)w-=mazePad.offsetWidth+20
+    else h-=mazePad.offsetHeight+24
+    ctx.translate((w-width)/2,(h-height)/2)
+  }
+  const size=Math.min(w/16,h/16)
   ctx.scale(size,size)
   ctx.textAlign='center'
   ctx.textBaseline='middle'
@@ -1507,7 +1568,7 @@ function updateMotion(previous){
 const pressed=new Set()
 let freeMouse=false
 function stopWalking(){
-  if(cave){cave.tap=null;cave.stick=null}
+  if(cave){cave.tap=null;clearPad()}
   resetStick()
   pressed.clear()
   held=null
@@ -3002,14 +3063,6 @@ function moveStick(e){
   const distance=Math.hypot(dx,dy),radius=box.width*.31
   const factor=Math.min(1,radius/(distance||1))
   knob.style.transform='translate('+dx*factor+'px,'+dy*factor+'px)'
-  if(cave){
-    const direction=distance<radius*.42?null:Math.abs(dy)>=Math.abs(dx)?
-      (dy<0?'KeyW':'KeyS'):(dx<0?'KeyA':'KeyD')
-    // Keep a short press until the next movement tick, even after pointerup.
-    if(direction&&direction!==cave.stick)cave.tap=direction
-    cave.stick=direction
-    return
-  }
   const previous=held
   if(distance<radius*.18){
     stickF=stickR=0
@@ -3024,8 +3077,7 @@ function moveStick(e){
 }
 stick.onpointerdown=e=>{
   e.stopPropagation()
-  if(editing||!fpv||!me||stickPointer!==null)return
-  if(cave&&!cave.touch){cave.touch=true;updateViewButton()}
+  if(cave||editing||!fpv||!me||stickPointer!==null)return
   stickPointer=e.pointerId
   stick.setPointerCapture(e.pointerId)
   moveStick(e)
@@ -3034,11 +3086,5 @@ stick.onpointermove=moveStick
 stick.onpointerup=stick.onpointercancel=stick.onlostpointercapture=e=>{
   if(e.pointerId!==stickPointer)return
   e.stopPropagation()
-  if(cave){
-    cave.stick=null
-    if(e.type==='pointercancel')cave.tap=null
-    resetStick()
-    return
-  }
   stopWalking()
 }
