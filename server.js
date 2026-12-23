@@ -592,7 +592,8 @@ function caveCommand(p,action){
   if(!Array.isArray(step))return
   const tile=moveCave(run,...step)
   if(tile==='C'){
-    if(run.shadow)p.emerald=true
+    if(run.mirror)p.diamond=true
+    else if(run.shadow)p.emerald=true
     else if(run.storm)p.sapphire=true
     else if(run.hard)p.ruby=true
     else p.crowned=true
@@ -926,8 +927,13 @@ function pawTrail(h,x,z,tracks){
   pawSteps.set(h,step)
 }
 function hunt(now,tracks){
-  const prey=[...players.values()].filter(p=>(p.exposed||p.body?.ground&&!p.flight&&!p.falling)&&
-    !(p.safeUntil>now))
+  const prey=[...players.values()].filter(p=>{
+    if(caveRuns.has(p)){
+      if(atCaveDoor(p))return false
+      caveRuns.delete(p)
+    }
+    return (p.exposed||p.body?.ground&&!p.flight&&!p.falling)&&!(p.safeUntil>now)
+  })
   for(const [i,h] of hedgehogs.entries()){
     keepOnBank(h)
     const elapsed=h.hungerUpdated===null?0:Math.max(0,now-h.hungerUpdated)

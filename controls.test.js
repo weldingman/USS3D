@@ -824,17 +824,18 @@ test('the board selects and finishes a different inscription for each crown',()=
   const {context}=setupControls()
   const run=code=>vm.runInContext(code,context)
   run('me={apple:-1,body:{ground:true,x:[270,290,1340]}}')
-  for(const [i,word] of ['Mul','Kuldkroon','Rubiin','Safiir','Smaragd'].entries()){
+  for(const [i,word] of ['Mul','Kuldkroon','Rubiin','Safiir','Smaragd','Teemant'].entries()){
     context.start=i*30000+1
     run(`
       me.body.x[0]=500
       watchBoard(start,false)
       me.body.x[0]=270
-      Object.assign(me,{crowned:${i>0},ruby:${i>1},sapphire:${i>2},emerald:${i>3}})
+      Object.assign(me,{crowned:${i>0},ruby:${i>1},sapphire:${i>2},emerald:${i>3},diamond:${i>4}})
       caveOpen=false
       for(let t=start+1;t<start+14000;t+=50)watchBoard(t,true)
     `)
     assert.equal(run("riddle[0].split(/[, ]/)[0]"),word)
+    if(i===4)assert.match(run("riddle.join(' ')"),/Kümme tähte/)
     if(i===3)assert.match(run("riddle.join(' ')"),/üheksat rohelist tähte/)
     assert.ok(run("reading>=riddle.join('').length*55&&reading<riddle.join('').length*55+50&&caveOpen"))
   }
@@ -902,5 +903,37 @@ test('sapphire wearers can cross the spike waves and earn emeralds',()=>{
   `)
   assert.ok(run('cave.won&&!cave.hit&&cave.gems.size===9'))
   assert.ok(p.emerald&&p.sapphire&&p.ruby&&p.crowned)
+  players.clear()
+})
+
+test('emerald wearers can evade the mirror beams and earn a diamond',()=>{
+  const {context,p}=setupControls()
+  Object.assign(p,{apple:-1,crowned:true,ruby:true,sapphire:true,emerald:true,body:{ground:true,x:[1298,290,584]}})
+  context.socket={readyState:1,send:s=>command(p,s)}
+  const run=code=>vm.runInContext(code,context)
+  run(`
+    ws=globalThis.socket
+    caveOpen=true
+    drawChamber=()=>{}
+    var drawingContext={}
+    playCave(0)
+  `)
+  assert.ok(run('cave.mirror&&cave.required===10&&caveBats(0).length===9'))
+  assert.ok(run('cave.x=7;cave.z=2;caveStep(0,-1);!cave.won&&cave.z===2'))
+  assert.ok(run('checkCaveHazards(0);cave.burned&&cave.z===11'))
+  assert.ok(!p.diamond)
+  run(`
+    leaveCave()
+    awayFromDoor=true
+    caveOpen=true
+    playCave(0)
+    const path='..................................lluuuu.....llu.urrd....uuu..u.....ullllrrrrddrrrru......urrrrllllddddddrruullddrrd...ddd.rruullu.ullllllu..dlld...dllddrruuuurru..drruuuuuu'
+    for(const [i,d] of [...path].entries()){
+      if(d!=='.')cave.tap={u:'KeyW',d:'KeyS',l:'KeyA',r:'KeyD'}[d]
+      for(let ms=0;ms<200;ms+=10)playCave(i*200+ms)
+    }
+  `)
+  assert.ok(run('cave.won&&!cave.hit&&cave.gems.size===10'))
+  assert.ok(p.diamond&&p.emerald&&p.sapphire&&p.ruby&&p.crowned)
   players.clear()
 })

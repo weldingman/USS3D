@@ -1051,3 +1051,29 @@ test('thaw releases a worm on the ice into moving water without interrupting a d
   for(let i=0;i<8;i++)tick()
   assert.equal(p.body.x[1],290)
 })
+
+test('hedgehogs ignore the head and tail during every cave run, then hunt again outside',t=>{
+  const {hunt}=require('./server')
+  t.after(()=>players.clear())
+  const p=groundPlayer(0,1298,584,[1,0,0]),h=hedgehogs[0]
+  p.length=6
+  p.links=[[1258,290,584]]
+  for(const reward of ['crowned','ruby','sapphire','emerald','diamond']){
+    command(p,'cave:enter')
+    for(const x of [1267,1227,1190]){
+      Object.assign(h,{x,z:584,angle:0,target:p.id,hunger:20})
+      hunt(100)
+      assert.equal(h.target,null)
+      assert.equal(p.length,6)
+      assert.equal(p.hedgehogBite,undefined)
+    }
+    command(p,'cave:exit')
+    Object.assign(h,{x:1190,z:584,angle:0})
+    hunt(100)
+    assert.equal(h.target,p.id)
+    p[reward]=true
+  }
+  Object.assign(h,{x:1267,z:584,angle:0})
+  hunt(100)
+  assert.equal(p.hedgehogBite,3)
+})
