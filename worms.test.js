@@ -69,3 +69,24 @@ test('reload replaces the old connection without duplicating or losing the worm'
   assert.equal(restored.length,13)
   assert.equal(restored.score,100)
 })
+
+test('only the worm that reaches the unlocked crown keeps it after leaving and reconnecting',t=>{
+  const {join,restart}=setup(t),req=browser()
+  const {p}=join(req)
+  const route='ulluuurrlllllluurruulluuddrrrrrrrrrrrruuddlllllluu'
+  function walk(steps){
+    command(p,'cave:enter')
+    for(const step of steps)command(p,'cave:'+step)
+    command(p,'cave:exit')
+  }
+  walk(route)
+  assert.ok(!p.crowned)
+  p.body={ground:true,x:[1298,290,584],n:[0,-1,0],forward:[0,0,-1]}
+  walk('ulluuurruurruulluu')
+  assert.ok(!p.crowned)
+  walk(route)
+  assert.equal(p.crowned,true)
+  restart()
+  assert.ok(!join(browser()).p.crowned)
+  assert.equal(join(req).p.crowned,true)
+})

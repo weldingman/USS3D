@@ -266,7 +266,7 @@ nickname.onkeydown=e=>{
 }
 nickname.onfocus=()=>stopWalking()
 const tailLength=p=>p.length??(3+p.score/10)
-const playerName=p=>p.name||'Uss '+(p.id+1)
+const playerName=p=>(p.crowned?'👑 ':'')+(p.name||'Uss '+(p.id+1))
 function showFallTimer(timer){
   const panel=el('fallTimer')
   panel.hidden=!timer
@@ -293,6 +293,7 @@ function connect(){
     if('id' in data){
       id=data.id
       snowTracks=data.snowTracks||[]
+      if(cave){cave=null;caveOpen=false}
       me=motion=climbBlend=null
       tails.clear()
       boardToken=data.boardToken
@@ -589,7 +590,7 @@ arena.onpointerup=e=>{
   drag=null
 }
 arena.onlostpointercapture=e=>{if(drag?.id===e.pointerId)drag=null}
-function worm(x,y,r,c){
+function worm(x,y,r,c,hasCrown){
   noStroke();fill('#09233a');circle(x,y,r*2.35)
   fill(c);circle(x,y,r*2)
   for(const a of [-.38,.38]){
@@ -597,6 +598,17 @@ function worm(x,y,r,c){
     fill('#132339');circle(x+r*a+r*.05,y-r*.19,r*.36)
   }
   stroke('#17323b');strokeWeight(r*.12);noFill();arc(x,y+r*.24,r*.66,r*.48,0,PI)
+  if(hasCrown){
+    push()
+    translate(x,y)
+    scale(r)
+    fill('#ffce40');stroke('#854211');strokeWeight(.08)
+    beginShape()
+    for(const [u,v] of [[-.7,-1.45],[-.3,-1.12],[0,-1.7],[.3,-1.12],[.7,-1.45],[.55,-.75],[-.55,-.75]])vertex(u,v)
+    endShape(CLOSE)
+    noStroke();fill('#cc2846');circle(0,-1.05,.26)
+    pop()
+  }
 }
 // Display the server's branch graph in three dimensions. Each pair of
 // limbs fans out at a different angle around the trunk.
@@ -1050,8 +1062,8 @@ function orchard(){
         [path[i][0]*10,(path[i][1]-3)*10,path[i][2]*10])):project(delta3(path[i],grove[p.tree]))
       segment(u,v,10-3*i/path.length,colors[p.id])
     }
-    worm(x,y,14,colors[p.id])
-    nameTag(p,x,y-30)
+    worm(x,y,14,colors[p.id],p.crowned)
+    nameTag(p,x,y-30-(p.crowned?14:0))
   }
 }
 // Rotate world-space voxel vertices about the apple centre, then project
@@ -1156,8 +1168,8 @@ function insideApple(){
       }
     })
     const [x,y]=projectCell(p.pos)
-    worm(x,y,23,colors[p.id])
-    nameTag(p,x,y-40)
+    worm(x,y,23,colors[p.id],p.crowned)
+    nameTag(p,x,y-40-(p.crowned?23:0))
   }
   // The axis guide follows the same camera as the fruit.
   push();translate(215,218);strokeWeight(2);textSize(14);textAlign(CENTER,CENTER)
@@ -1168,41 +1180,25 @@ function insideApple(){
   pop()
 }
 // A private chamber at the waterfall. The orchard avatar waits at the entrance.
-const chamber=[
-  '###############',
-  '#*....#C#....*#',
-  '#.###.#.#.###.#',
-  '#.............#',
-  '###.###.###.###',
-  '#...#.....#...#',
-  '#.###.###.###.#',
-  '#......*......#',
-  '#.###.###.###.#',
-  '#.....#.#.....#',
-  '###.#.....#.###',
-  '#...###.###...#',
-  '#######E#######'
-]
+const {chamber,falls}=World
 let cave=null,awayFromDoor=true,crowned=false
 function atCaveDoor(p){
-  if(!caveOpen||p?.apple!==-1||!p.body?.ground||p.flight||p.falling)return false
-  const [x,,z]=p.body.x
-  return x>=falls[0]-104&&Math.abs(z-falls[2]-159)<29
+  return caveOpen&&World.atCaveDoor(p)
 }
 function leaveCave(){
+  send('cave:exit')
+  caveOpen=false
+  caveDeadline=Infinity
   cave=null
   stopWalking()
   lookYaw=-Math.PI/2
   lookPitch=0
 }
 function caveStep(dx,dz){
-  const x=cave.x+dx,z=cave.z+dz,tile=chamber[z]?.[x]
-  if(!tile||tile==='#')return
+  const tile=World.moveCave(cave,dx,dz,crowned)
+  if(!tile)return
   if(tile==='E'){leaveCave();return}
-  if(tile==='C'&&!crowned&&cave.gems.size<3)return
-  cave.x=x
-  cave.z=z
-  if(tile==='*')cave.gems.add(x+','+z)
+  send('cave:'+(dx<0?'l':dx>0?'r':dz<0?'u':'d'))
   if(tile==='C')crowned=true
 }
 function caveBats(t){
@@ -1210,6 +1206,7 @@ function caveBats(t){
 }
 function checkBats(t){
   if(!crowned&&caveBats(t).some(([x,z])=>z===cave.z&&Math.abs(x-cave.x)<.65)){
+    send('cave:hit')
     cave.x=7
     cave.z=11
     cave.hit=t+1100
@@ -1225,7 +1222,9 @@ function playCave(t){
     caveDeadline=Infinity
     awayFromDoor=false
     stopWalking()
-    cave={x:7,z:11,gems:new Set(),next:0,hit:0}
+    crowned=!!me.crowned
+    send('cave:enter')
+    cave={...World.newCave(),next:0,hit:0}
   }
   if(!cave)return false
   checkBats(t)
@@ -2251,7 +2250,7 @@ function drawMeadow(ctx,eye,axes,lens){
 }
 
 // The cliff is beyond the eastern walking boundary. Its pool reaches the meadow.
-const falls=[1396,290,425]
+
 let cliffMesh
 function buildCliff(){
   const mesh=[]
@@ -2698,6 +2697,17 @@ function originForTail(skin){
 }
 
 // Submit the body to the same perspective and depth pass as the scenery.
+function drawCrown(center,r,up,right,heading,surface){
+  const point=(i,h,w)=>center.map((v,k)=>{
+    const a=i*Math.PI/6
+    return v+r*(up[k]*h+w*(right[k]*Math.sin(a)+heading[k]*Math.cos(a)))
+  })
+  for(let i=0;i<12;i++){
+    const a=point(i,1.08,.64),b=point(i+1,1.08,.64)
+    surface([point(i,.76,.68),point(i+1,.76,.68),b,a],i%2?'#f4a51c':'#ffce38')
+    if(i%2===0)surface([a,point(i+2,1.08,.64),point(i+1,1.68,.78)],'#ffe577')
+  }
+}
 function drawWorm3D(player,head,origin,surface,camera,visible,axes,eye,tags,localTail){
   const path=tails.get(player.id)?.path
   if(!path)return
@@ -2731,6 +2741,7 @@ function drawWorm3D(player,head,origin,surface,camera,visible,axes,eye,tags,loca
     const face=norm3(add3(heading,up.map(v=>v*1.1)))
     const detail=view[2]<radius*36
     sphereMesh(center,headRadius,shade,detail?14:8)
+    if(player.crowned)drawCrown(center,headRadius,up,right,heading,surface)
     for(const sign of [-1,1]){
       const offset=norm3(face.map((v,i)=>v+sign*.49*right[i]))
       const eyeCenter=center.map((v,i)=>v+offset[i]*headRadius*.96)
@@ -2739,7 +2750,7 @@ function drawWorm3D(player,head,origin,surface,camera,visible,axes,eye,tags,loca
       sphereMesh(pupil,headRadius*.165,()=>'#081829',8)
       if(detail)sphereMesh(pupil.map((v,i)=>v+(gaze[i]+up[i]*.42)*headRadius*.14),headRadius*.048,()=>'#fff',6)
     }
-    if(!own&&view[2]>headRadius&&view[2]<950)tags.push({player,v:view,radius:headRadius*1.3})
+    if(!own&&view[2]>headRadius&&view[2]<950)tags.push({player,v:view,radius:headRadius*(player.crowned?2:1.3)})
   }
   function sphereMesh(c,r,paint,count){
     const facing=norm3(delta3(eye,c))

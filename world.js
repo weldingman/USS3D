@@ -243,6 +243,38 @@ const joints=nodes.map(([x,y,z],i)=>{
     }
     if(x[1]>=290){x[1]=290;return {apple:-1}}
   }
-  return {setThaw,iceEdge,channelAt,weather,bridges,bridgeWidth,bridgeLength,bridgeHeight,bridgeAt,bankLimits,riverAt,riverSections,bottomLayer,fruitRock,launchPoint,flightStep,grove,rallyIsland,nearRally,chessBoard,nearChess,nearBoard,hedge,noticeBoard,anchors,core,groundY,flightTime,landingTime,fruitCenter,onPeel,pickBlock,joints,radii,attach,crawl,bark,nodes,ends,points,cells,key,shape,dirs,route}
+  const chamber=[
+    '###############',
+    '#*....#C#....*#',
+    '#.###.#.#.###.#',
+    '#.............#',
+    '###.###.###.###',
+    '#...#.....#...#',
+    '#.###.###.###.#',
+    '#......*......#',
+    '#.###.###.###.#',
+    '#.....#.#.....#',
+    '###.#.....#.###',
+    '#...###.###...#',
+    '#######E#######'
+  ]
+  const falls=[1396,290,425]
+  function atCaveDoor(p){
+    if(p?.apple!==-1||!p.body?.ground||p.flight||p.falling)return false
+    const [x,,z]=p.body.x
+    return x>=falls[0]-104&&Math.abs(z-falls[2]-159)<29
+  }
+  function newCave(){
+    return {x:7,z:11,gems:new Set()}
+  }
+  function moveCave(run,dx,dz,hasCrown){
+    const x=run.x+dx,z=run.z+dz,tile=chamber[z]?.[x]
+    if(!tile||tile==='#'||tile==='C'&&!hasCrown&&run.gems.size<3)return
+    run.x=x
+    run.z=z
+    if(tile==='*')run.gems.add(x+','+z)
+    return tile
+  }
+  return {chamber,falls,atCaveDoor,newCave,moveCave,setThaw,iceEdge,channelAt,weather,bridges,bridgeWidth,bridgeLength,bridgeHeight,bridgeAt,bankLimits,riverAt,riverSections,bottomLayer,fruitRock,launchPoint,flightStep,grove,rallyIsland,nearRally,chessBoard,nearChess,nearBoard,hedge,noticeBoard,anchors,core,groundY,flightTime,landingTime,fruitCenter,onPeel,pickBlock,joints,radii,attach,crawl,bark,nodes,ends,points,cells,key,shape,dirs,route}
 })()
 if(typeof module!=='undefined')module.exports=World

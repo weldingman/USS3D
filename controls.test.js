@@ -764,5 +764,22 @@ test('magic expires independently and a return visit requires a longer wait',()=
   `)
   assert.equal(run('playCave(secondDeadline-1)'),true)
   assert.equal(run('playCave(secondDeadline+10000)'),true)
-  assert.equal(run('leaveCave();expireMagic(secondDeadline+20000);caveOpen'),true)
+  assert.equal(run('leaveCave();expireMagic(secondDeadline+20000);caveOpen'),false)
+})
+
+test('another player wears a gold crown on the 3D head',()=>{
+  const {context}=setupControls()
+  Object.assign(context,{PI:Math.PI,TWO_PI:2*Math.PI,abs:Math.abs})
+  const faces=vm.runInContext(`
+    id=0
+    me.apple=-1
+    tails.set(1,{path:[[0,0,60],[0,0,65]]})
+    const gold=[]
+    drawWorm3D({id:1,apple:-1,crowned:true},[0,0,60],[0,0,0],
+      (points,color)=>{if(color==='#ffe577')gold.push(points)},p=>p,()=>true,
+      basis(),[0,0,0],[])
+    gold
+  `,context)
+  assert.equal(faces.length,6)
+  assert.ok(faces.flat().every(p=>p.every(Number.isFinite)&&p[1]<0))
 })

@@ -580,7 +580,22 @@ function eatLink(space,source,loose,i){
     source.length=i
   }
 }
+const caveRuns=new WeakMap()
+const {atCaveDoor,newCave,moveCave}=require('./world')
+function caveCommand(p,action){
+  if(action==='exit'||!atCaveDoor(p))return caveRuns.delete(p)
+  if(action==='enter')return caveRuns.set(p,newCave())
+  const run=caveRuns.get(p)
+  if(!run)return
+  if(action==='hit'){run.x=7;run.z=11;return}
+  const step={u:[0,-1],d:[0,1],l:[-1,0],r:[1,0]}[action]
+  if(!Array.isArray(step))return
+  const tile=moveCave(run,...step,p.crowned)
+  if(tile==='C')p.crowned=true
+  if(tile==='E')caveRuns.delete(p)
+}
 function command(p,s){
+  if(s.startsWith('cave:')){caveCommand(p,s.slice(5));return}
   if(s.startsWith('table:'))return tableFeed.update(p,s.slice(6))
   if(s==='race:leave')tableFeed.update(p,'')
   if(s.startsWith('race:'))return rally.command(p,s.slice(5))
