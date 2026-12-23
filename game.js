@@ -1480,6 +1480,9 @@ function drawFPV(){
     }
     drawHives(origin,visible,surface)
     drawFlowers(origin,eye,visible,surface,(state.now+frameTime-state.received)/1000)
+    const boardCenter=camera(delta3(World.noticeBoard,origin).map((v,i)=>i===1?v-59:v))
+    watchBoard(frameTime,!editing&&eye[2]>World.noticeBoard[2]+6&&boardCenter[2]>near&&
+      Math.abs(boardCenter[0])<boardCenter[2]*slopeX&&Math.abs(boardCenter[1])<boardCenter[2]*slopeY)
     drawWaterfall(origin,surface,visible,frameTime)
     drawRiver(origin,surface,visible,frameTime)
     drawBridges(origin,surface,visible,eye)
@@ -1697,6 +1700,37 @@ function hogPosition(h,origin){
   const t=Math.min(1,(performance.now()-state.received)/90)
   return delta3([h.from[0]+(h.x-h.from[0])*t,290,h.from[1]+(h.z-h.from[1])*t],origin)
 }
+const riddle=[
+  'Mul pole suud, kuid möirgan.',
+  'Mu juuksed on langev vesi.',
+  'Mu kõrval peitub salakoobas.',
+  'Seal ootab seiklus',
+  'ainult julgeid. Kes ma olen?'
+]
+const writingTime=riddle.join('').length*55
+let restingAt=null,restStart=0,lastReadingFrame=0,reading=0,caveOpen=false
+function watchBoard(now,looking){
+  const pos=me.body?.x
+  if(!World.nearBoard(me)||pos[2]<=World.noticeBoard[2]+6){
+    restingAt=null
+    reading=lastReadingFrame=0
+    return
+  }
+  if(!restingAt||Math.hypot(...delta3(pos,restingAt))>1){
+    restingAt=pos.slice()
+    restStart=now
+    lastReadingFrame=0
+    if(!reading) return
+  }
+  if(!looking||(!reading&&now-restStart<3000)){
+    lastReadingFrame=0
+    return
+  }
+  reading+=lastReadingFrame?Math.min(100,now-lastReadingFrame):1
+  lastReadingFrame=now
+  if(reading>=writingTime)caveOpen=true
+}
+
 let boardPosts=[]
 function drawBoardText(ctx,{x,y,z,side},camera,screen,near){
   // Project each glyph's local axes so the lines follow the board in perspective.
@@ -1705,7 +1739,7 @@ function drawBoardText(ctx,{x,y,z,side},camera,screen,near){
   ctx.font='bold 32px Arial'
   ctx.textBaseline='top'
   const direction=screen(at(1,0))[0]>screen(at(0,0))[0]?1:-1
-  function line(text,top,size,color,start=-42,right=false){
+  function line(text,top,size,color,start=-42,right=false,limit=41){
     let u=start
     ctx.fillStyle=color
     const chars=Array.from(text)
@@ -1720,7 +1754,7 @@ function drawBoardText(ctx,{x,y,z,side},camera,screen,near){
     }
     for(let i=0;i<chars.length;i++){
       const end=u+ctx.measureText(chars[i]).width*size/32
-      const truncate=!right&&end>Math.min(42,start+41)&&i<chars.length-1
+      const truncate=!right&&end>Math.min(42,start+limit)&&i<chars.length-1
       const p=at(direction*u,top)
       if(p[2]>near+1){
         const [a,b]=screen(p),[c,d]=screen(at(direction*(u+1),top)),[e,f]=screen(at(direction*u,top+1))
@@ -1733,6 +1767,19 @@ function drawBoardText(ctx,{x,y,z,side},camera,screen,near){
       if(truncate)break
       u=end
     }
+  }
+  if(side===1&&reading){
+    ctx.fillStyle='#192439'
+    ctx.fillRect(-width,-height,width*2,height*2)
+    ctx.shadowColor='#69ffdf'
+    ctx.shadowBlur=6
+    let count=Math.ceil(reading/55)
+    for(const [i,row] of riddle.entries()){
+      if(count<=0)break
+      line(row.slice(0,count),-81+i*9.5,5,i<2?'#a1ffe7':'#ffe49a',-41,false,83)
+      count-=row.length
+    }
+    return
   }
   const posts=boardPosts.filter(post=>post.side===side)
   const runs=layers[side]||[]
@@ -2088,6 +2135,23 @@ function drawWaterfall(origin,surface,visible,ms){
   cliffMesh??=buildCliff()
   for(const part of cliffMesh)surface(part.points.map(world),part.paint,null,null,undefined,part.depth)
   const time=ms/1000
+  if(caveOpen){
+    // Recess the mouth behind a faceted stone arch beside the spray.
+    const arch=[[-36,0],[-34,41],[-21,65],[3,74],[26,61],[37,34],[39,0]]
+    const rim=(scale,d)=>arch.map(([u,h])=>[159+u*scale,h*scale,d])
+    const outer=rim(1.35,54),lip=rim(1,91),inner=rim(.76,72)
+    face(inner,'#08091c')
+    for(let i=0;i<6;i++){
+      const j=i+1
+      face([outer[i],outer[j],lip[j],lip[i]],['#46596d','#627687','#759188'][i%3])
+      face([lip[i],lip[j],inner[j],inner[i]],i%2?'#202139':'#312c50')
+    }
+    face([lip[0],inner[0],inner[6],lip[6]],'#423859')
+    for(const u of [128,135,184,191]){
+      const h=12+8*Math.sin(u),glow=Math.sin(time*2+u)>0
+      face([[u-4,1,93],[u,h,94],[u+4,1,93]],glow?'#90ffe6':'#46bcca')
+    }
+  }
   // Water leaves the lip horizontally and accelerates as it falls.
   for(let i=0;i<12;i++){
     const u=(i-6)*10

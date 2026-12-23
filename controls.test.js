@@ -683,3 +683,22 @@ test('each hanging hive has visitors that pause at its entrance and return to fl
     assert.ok(errors.every(e=>e<1e-8))
   }
 })
+
+test('only watching the rear inscription to completion reveals the cave',()=>{
+  const {context}=setupControls()
+  vm.runInContext(`
+    me={apple:-1,body:{ground:true,x:[270,290,1215]}}
+    watchBoard(1,true)
+    watchBoard(4000,true)
+  `,context)
+  const run=code=>vm.runInContext(code,context)
+  assert.equal(run('reading'),0)
+  run('me.body.x[2]=1340;watchBoard(5000,true);me.body.x[0]+=5;watchBoard(7600,true);watchBoard(9000,true)')
+  assert.equal(run('reading'),0)
+  run('watchBoard(10600,true);watchBoard(10700,true);watchBoard(21000,false)')
+  assert.equal(run('reading'),101)
+  assert.equal(run('caveOpen'),false)
+  run('for(let t=22000;t<32000;t+=50)watchBoard(t,true);me.body.x[0]=900;watchBoard(33000,false)')
+  assert.equal(run('reading'),0)
+  assert.equal(run('caveOpen'),true)
+})
