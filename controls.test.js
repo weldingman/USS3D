@@ -710,9 +710,9 @@ test('the revealed cave is reachable and the three crystals unlock the crown',()
   assert.ok(Math.hypot(1298-270,584-425)<1050)
   assert.equal(run('atCaveDoor(me)'),false)
   assert.equal(run('caveOpen=true;atCaveDoor(me)'),true)
-  run('cave={x:7,z:2,gems:new Set()};caveStep(0,-1)')
+  run('cave={...World.newCave(),z:2};caveStep(0,-1)')
   assert.equal(run('cave.z'),2)
-  run('cave.x=6;cave.z=7;caveStep(1,0);checkBats(Math.PI/.0024)')
+  run('cave.x=6;cave.z=7;caveStep(1,0);checkCaveHazards(Math.PI/.0024)')
   assert.equal(run('cave.z'),11)
   assert.equal(run('cave.gems.size'),1)
   run(`
@@ -782,4 +782,40 @@ test('another player wears a gold crown on the 3D head',()=>{
   `,context)
   assert.equal(faces.length,6)
   assert.ok(faces.flat().every(p=>p.every(Number.isFinite)&&p[1]<0))
+})
+
+test('a crowned return opens the fire cave and its timed hazards allow a winning route',()=>{
+  const {context,p}=setupControls()
+  Object.assign(p,{apple:-1,crowned:true,body:{ground:true,x:[1298,290,584]}})
+  context.socket={readyState:1,send:s=>command(p,s)}
+  const run=code=>vm.runInContext(code,context)
+  run(`
+    ws=globalThis.socket
+    caveOpen=true
+    drawChamber=()=>{}
+    var drawingContext={}
+    playCave(0)
+  `)
+  assert.equal(run('cave.hard'),true)
+  assert.equal(run('cave.required'),5)
+  assert.equal(run('caveBats(0).length'),5)
+  assert.equal(run('hotTile(7,2,100)'),true)
+  assert.equal(run('hotTile(7,2,1800)'),false)
+  run('cave.x=7;cave.z=2;caveStep(0,-1);checkCaveHazards(100)')
+  assert.equal(run('cave.burned&&cave.z===11&&!cave.won'),true)
+  run(`
+    leaveCave()
+    awayFromDoor=true
+    caveOpen=true
+    playCave(0)
+    // Each character is 200 ms. Dots wait for a safe crossing.
+    const path='.udu.urrrrrruuuulluurruuddllddllllu.dlllllruurruulllld.drrd.dllddduddrruurrrrllu.urruududu.uu'
+    for(const [i,d] of [...path].entries()){
+      if(d!=='.')caveStep(...{u:[0,-1],d:[0,1],l:[-1,0],r:[1,0]}[d])
+      for(let ms=0;ms<=200;ms+=10)checkCaveHazards(i*200+ms)
+    }
+  `)
+  assert.equal(run('cave.won&&!cave.hit&&cave.gems.size===5'),true)
+  assert.equal(p.ruby,true)
+  players.clear()
 })

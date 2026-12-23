@@ -15,7 +15,7 @@ function identify(req,res){
 function snapshot(p){
   const {name,tree,score,length,id}=p
   const stable=p.apple<0&&!p.flight&&!p.falling&&p.body?.peel===undefined
-  const saved={name,tree,score,length,id,crowned:p.crowned,node:stable?p.node:0,body:stable?p.body:null}
+  const saved={name,tree,score,length,id,crowned:p.crowned,ruby:p.ruby,node:stable?p.node:0,body:stable?p.body:null}
   if(stable&&!p.trailing&&p.tailSpace==='orchard'&&!p.path.length){
     saved.links=p.links
     saved.tailHead=p.tailHead

@@ -584,14 +584,17 @@ const caveRuns=new WeakMap()
 const {atCaveDoor,newCave,moveCave}=require('./world')
 function caveCommand(p,action){
   if(action==='exit'||!atCaveDoor(p))return caveRuns.delete(p)
-  if(action==='enter')return caveRuns.set(p,newCave())
+  if(action==='enter')return caveRuns.set(p,newCave(p.crowned))
   const run=caveRuns.get(p)
   if(!run)return
   if(action==='hit'){run.x=7;run.z=11;return}
   const step={u:[0,-1],d:[0,1],l:[-1,0],r:[1,0]}[action]
   if(!Array.isArray(step))return
-  const tile=moveCave(run,...step,p.crowned)
-  if(tile==='C')p.crowned=true
+  const tile=moveCave(run,...step)
+  if(tile==='C'){
+    if(run.hard)p.ruby=true
+    else p.crowned=true
+  }
   if(tile==='E')caveRuns.delete(p)
 }
 function command(p,s){
