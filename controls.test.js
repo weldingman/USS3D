@@ -730,3 +730,39 @@ test('the revealed cave is reachable and the three crystals unlock the crown',()
   run('cave.x=7;cave.z=11;caveStep(0,1)')
   assert.equal(run('cave'),null)
 })
+
+test('magic expires independently and a return visit requires a longer wait',()=>{
+  const {context}=setupControls()
+  const run=code=>vm.runInContext(code,context)
+  run(`
+    me={apple:-1,body:{ground:true,x:[270,290,1340]}}
+    watchBoard(1,true)
+    for(let t=3001;t<12000;t+=50)watchBoard(t,true)
+    const end=eraseAt,deadline=caveDeadline
+    expireMagic(end-1)
+  `)
+  assert.ok(run('reading>=writingTime'))
+  run('expireMagic(end);watchBoard(end+6000,true)')
+  assert.equal(run('reading'),0)
+  assert.equal(run('expireMagic(deadline-1);caveOpen'),true)
+  assert.equal(run('expireMagic(deadline);caveOpen'),false)
+  run(`
+    me.body.x[0]=500
+    watchBoard(deadline+1,false)
+    me.body.x[0]=270
+    watchBoard(deadline+2,true)
+    watchBoard(deadline+5001,true)
+  `)
+  assert.equal(run('reading'),0)
+  assert.equal(run('watchBoard(deadline+5002,true);reading'),1)
+  run(`
+    for(let t=5100;t<14000;t+=50)watchBoard(deadline+t,true)
+    const secondDeadline=caveDeadline
+    me.body.x=[1298,290,584]
+    drawChamber=()=>{}
+    var drawingContext={}
+  `)
+  assert.equal(run('playCave(secondDeadline-1)'),true)
+  assert.equal(run('playCave(secondDeadline+10000)'),true)
+  assert.equal(run('leaveCave();expireMagic(secondDeadline+20000);caveOpen'),true)
+})

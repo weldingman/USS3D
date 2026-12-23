@@ -1217,10 +1217,12 @@ function checkBats(t){
   }
 }
 function playCave(t){
+  expireMagic(t)
   const near=atCaveDoor(me)
   if(!near)awayFromDoor=true
   if(!fpv||!near){if(cave)leaveCave();return false}
   if(!cave&&awayFromDoor){
+    caveDeadline=Infinity
     awayFromDoor=false
     stopWalking()
     cave={x:7,z:11,gems:new Set(),next:0,hit:0}
@@ -1864,26 +1866,47 @@ const riddle=[
 ]
 const writingTime=riddle.join('').length*55
 let restingAt=null,restStart=0,lastReadingFrame=0,reading=0,caveOpen=false
+const inscriptionLifetime=10000,searchTime=120000
+let eraseAt=Infinity,caveDeadline=Infinity,waitForReturn=false,boardDelay=3000
+function expireMagic(now){
+  if(now>=eraseAt){
+    reading=lastReadingFrame=0
+    eraseAt=Infinity
+  }
+  if(now>=caveDeadline){
+    caveOpen=false
+    caveDeadline=Infinity
+  }
+}
 function watchBoard(now,looking){
   const pos=me.body?.x
   if(!World.nearBoard(me)||pos[2]<=World.noticeBoard[2]+6){
     restingAt=null
+    waitForReturn=false
+    eraseAt=Infinity
     reading=lastReadingFrame=0
     return
   }
+  if(waitForReturn)return
   if(!restingAt||Math.hypot(...delta3(pos,restingAt))>1){
     restingAt=pos.slice()
     restStart=now
     lastReadingFrame=0
     if(!reading) return
   }
-  if(!looking||(!reading&&now-restStart<3000)){
+  if(!looking||(!reading&&now-restStart<boardDelay)){
     lastReadingFrame=0
     return
   }
   reading+=lastReadingFrame?Math.min(100,now-lastReadingFrame):1
   lastReadingFrame=now
-  if(reading>=writingTime)caveOpen=true
+  if(reading>=writingTime){
+    eraseAt=now+inscriptionLifetime
+    waitForReturn=true
+    boardDelay=5000
+    if(!caveOpen||caveDeadline!==Infinity)caveDeadline=now+searchTime
+    caveOpen=true
+  }
 }
 
 let boardPosts=[]
