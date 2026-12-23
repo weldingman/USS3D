@@ -293,7 +293,7 @@ function connect(){
     if('id' in data){
       id=data.id
       snowTracks=data.snowTracks||[]
-      if(cave){cave=null;caveOpen=false}
+      if(cave){cave=null;caveOpen=false;updateViewButton()}
       me=motion=climbBlend=null
       tails.clear()
       boardToken=data.boardToken
@@ -418,7 +418,11 @@ function connect(){
         el('hint').textContent=belowIce()?'Pinnale pääsed idas kose juures · uju mööda jõge paremale kaardiservale':'Kose juures on vaba vesi · '+action
       }else if(fpv)el('hint').textContent=(touchUI?'Uju kangiga':'WASD · uju')+' · Vool kannab läände'
     }
-    if(me.apple<0&&!me.flight)el('mode').textContent+=' · '+Math.round(-6+weather.thaw*20)+' °C'
+    if(cave?.touch){
+      el('mode').textContent='KOOBAS'
+      el('hint').textContent='Puuduta kangi serva üheks sammuks või hoia liikumiseks.'
+    }
+    if(me.apple<0&&!me.flight&&!cave)el('mode').textContent+=' · '+Math.round(-6+weather.thaw*20)+' °C'
     if(me.trailing)el('mode').textContent+=' · ÕUNAS '+me.trailing.cells.length+' LÜLI'
     if(me.exposed)el('mode').textContent+=' · VÄLJAS '+me.exposed.length+' LÜLI'
     if(state.hedgehogs?.some(h=>h.target===id)){
@@ -1188,21 +1192,28 @@ let cave=null,awayFromDoor=true,crowned=false
 function atCaveDoor(p){
   return caveOpen&&World.atCaveDoor(p)
 }
+function updateViewButton(){
+  el('fpv').textContent=cave?.touch?'Välju koopast':(touchUI?'':'B · ')+(fpv?'Üldvaade':'FPV')
+}
 function leaveCave(){
   send('cave:exit')
   caveOpen=false
   caveDeadline=Infinity
   cave=null
+  updateViewButton()
   stopWalking()
   lookYaw=-Math.PI/2
   lookPitch=0
 }
 function caveStep(dx,dz){
+  // The entrance is one step below spawn. Touch movement must never dismiss the maze.
+  if(cave.touch&&cave.map[cave.z+dz]?.[cave.x+dx]==='E')return false
   const tile=World.moveCave(cave,dx,dz)
-  if(!tile)return
+  if(!tile)return false
   if(tile==='E'){leaveCave();return}
   send('cave:'+(dx<0?'l':dx>0?'r':dz<0?'u':'d'))
   if(tile==='C')crowned=true
+  return true
 }
 function hotTile(x,z,t){
   if(cave.won||cave.map[z][x]!=='~')return false
@@ -1261,16 +1272,18 @@ function playCave(t){
     stopWalking()
     crowned=!!me.crowned
     send('cave:enter')
-    cave={...World.newCave(me),next:0,hit:0}
+    cave={...World.newCave(me),next:0,hit:0,touch:touchUI}
+    updateViewButton()
   }
   if(!cave)return false
   checkCaveHazards(t)
-  if((cave.tap||held)&&t>=cave.next){
-    const i=['KeyW','ArrowUp','KeyS','ArrowDown','KeyA','ArrowLeft','KeyD','ArrowRight'].indexOf(cave.tap||held)>>1
+  const direction=cave.tap||cave.stick||held
+  if(direction&&t>=cave.next){
+    const i=['KeyW','ArrowUp','KeyS','ArrowDown','KeyA','ArrowLeft','KeyD','ArrowRight'].indexOf(direction)>>1
     cave.tap=null
-    if(i>=0)caveStep(...[[0,-1],[0,1],[-1,0],[1,0]][i])
+    const moved=i>=0&&caveStep(...[[0,-1],[0,1],[-1,0],[1,0]][i])
     if(!cave)return false
-    cave.next=t+165
+    if(moved!==false)cave.next=t+165
     checkCaveHazards(t)
   }
   drawChamber(drawingContext,t)
@@ -1292,7 +1305,7 @@ function drawChamber(ctx,t){
     title+'   ◆   '+gems.size+' / '+required,0,-7.35)
   ctx.font='.48px sans-serif'
   ctx.fillStyle='#b9e8ef'
-  const hint=won?'Mine tagasi rohelise noole juurde':
+  const hint=won?(cave.touch?'Vajuta „Välju koopast“':'Mine tagasi rohelise noole juurde'):
     mirror?(t<cave.hit?(cave.burned?'Valguskiir! Teemandid jäid alles.':'Nahkhiir! Teemandid jäid alles.'):
       gems.size===required?'Värav avanes! Leia kuu peegel.':'Kogu 10 teemanti. Oota, kuni kiir kustub.'):
     shadow?(t<cave.hit?(cave.burned?'Ogad! Smaragdid jäid alles.':'Nahkhiir! Smaragdid jäid alles.'):
@@ -1494,7 +1507,7 @@ function updateMotion(previous){
 const pressed=new Set()
 let freeMouse=false
 function stopWalking(){
-  if(cave&&document.hidden)cave.tap=null
+  if(cave){cave.tap=null;cave.stick=null}
   resetStick()
   pressed.clear()
   held=null
@@ -1513,6 +1526,7 @@ el('mouseMode').onclick=()=>{
   mouseMode()
 }
 el('fpv').onclick=()=>{
+  if(cave?.touch){leaveCave();return}
   if(cave)leaveCave()
   if(window.chessTable?.playing)window.chessTable.close()
   stopWalking()
@@ -1521,7 +1535,7 @@ el('fpv').onclick=()=>{
   el('stick').hidden=!fpv
   drag=motion=climbBlend=null
   frameRate(fpv?60:25)
-  el('fpv').textContent=(touchUI?'':'B · ')+(fpv?'Üldvaade':'FPV')
+  updateViewButton()
   if(fpv)aimForward()
   else send('look:off')
   lastLook=''
@@ -2988,6 +3002,14 @@ function moveStick(e){
   const distance=Math.hypot(dx,dy),radius=box.width*.31
   const factor=Math.min(1,radius/(distance||1))
   knob.style.transform='translate('+dx*factor+'px,'+dy*factor+'px)'
+  if(cave){
+    const direction=distance<radius*.42?null:Math.abs(dy)>=Math.abs(dx)?
+      (dy<0?'KeyW':'KeyS'):(dx<0?'KeyA':'KeyD')
+    // Keep a short press until the next movement tick, even after pointerup.
+    if(direction&&direction!==cave.stick)cave.tap=direction
+    cave.stick=direction
+    return
+  }
   const previous=held
   if(distance<radius*.18){
     stickF=stickR=0
@@ -3003,6 +3025,7 @@ function moveStick(e){
 stick.onpointerdown=e=>{
   e.stopPropagation()
   if(editing||!fpv||!me||stickPointer!==null)return
+  if(cave&&!cave.touch){cave.touch=true;updateViewButton()}
   stickPointer=e.pointerId
   stick.setPointerCapture(e.pointerId)
   moveStick(e)
@@ -3011,5 +3034,11 @@ stick.onpointermove=moveStick
 stick.onpointerup=stick.onpointercancel=stick.onlostpointercapture=e=>{
   if(e.pointerId!==stickPointer)return
   e.stopPropagation()
+  if(cave){
+    cave.stick=null
+    if(e.type==='pointercancel')cave.tap=null
+    resetStick()
+    return
+  }
   stopWalking()
 }

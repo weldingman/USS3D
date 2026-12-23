@@ -4,7 +4,8 @@ const vm=require('node:vm')
 const fs=require('node:fs')
 const {command,players,leave,tick,apples}=require('./server')
 
-function setupControls(){
+function setupControls(touch=false){
+  const viewButton={style:{}}
   const p={node:0,score:0}
   leave(p);players.set(0,p)
   command(p,'surface');command(p,'down')
@@ -12,8 +13,8 @@ function setupControls(){
   const listen=(name,fn)=>{listeners[name]=fn}
   let pulse,period
   const context=vm.createContext({
-    World:require('./world'),window:{addEventListener:listen},
-    document:{createElement:()=>({style:{}}),getElementById:()=>({children:[],replaceChildren(){},style:{},classList:{add(){}}}),addEventListener:listen},
+    matchMedia:()=>({matches:touch}),viewButton,World:require('./world'),window:{addEventListener:listen},
+    document:{createElement:()=>({style:{}}),getElementById:id=>id==='fpv'?viewButton:({children:[],replaceChildren(){},style:{},classList:{add(){}}}),addEventListener:listen},
     performance,HALF_PI:Math.PI/2,constrain:(v,a,b)=>Math.max(a,Math.min(v,b)),
     location:{protocol:'http:',host:'localhost'},
     WebSocket:class{readyState=1;send(s){command(p,s)}},
@@ -936,4 +937,43 @@ test('emerald wearers can evade the mirror beams and earn a diamond',()=>{
   assert.ok(run('cave.won&&!cave.hit&&cave.gems.size===10'))
   assert.ok(p.diamond&&p.emerald&&p.sapphire&&p.ruby&&p.crowned)
   players.clear()
+})
+
+test('touch maze input survives short taps, holds and downward movement at the exit',t=>{
+  t.after(()=>players.clear())
+  const {context,p,pulse}=setupControls(true)
+  Object.assign(p,{apple:-1,body:{ground:true,x:[1298,290,584]}})
+  const run=code=>vm.runInContext(code,context)
+  run(`
+    ws=new WebSocket()
+    caveOpen=true
+    drawChamber=()=>{}
+    var drawingContext={}
+    stick.getBoundingClientRect=()=>({left:0,top:0,width:100,height:100})
+    stick.setPointerCapture=()=>{}
+    const finger={pointerId:1,pointerType:'touch',clientX:50,clientY:90,stopPropagation(){}}
+    playCave(0)
+    stick.onpointerdown(finger)
+    playCave(10)
+    playCave(210)
+  `)
+  assert.equal(run('viewButton.textContent'),'Välju koopast')
+  assert.ok(run('cave&&cave.z===11'))
+  pulse()
+  assert.equal(p.walk,0)
+  run(`
+    stick.onpointermove({...finger,clientY:10})
+    stick.onpointerup(finger)
+    playCave(220)
+    playCave(390)
+  `)
+  assert.equal(run('cave.z'),10)
+  run('stick.onpointerdown({...finger,clientX:10,clientY:50});playCave(400);playCave(570)')
+  assert.equal(run('cave.x'),5)
+  run('stick.onpointerup(finger);playCave(800)')
+  assert.equal(run('cave.x'),5)
+  run('stick.onpointerdown({...finger,clientX:90,clientY:50});stick.onpointercancel({...finger,type:"pointercancel"});playCave(900)')
+  assert.equal(run('cave.x'),5)
+  assert.ok(run('viewButton.onclick();!cave&&!caveOpen&&fpv'))
+  assert.equal(run('viewButton.textContent'),'Üldvaade')
 })
