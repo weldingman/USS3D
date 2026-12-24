@@ -1217,3 +1217,41 @@ test('reconnecting in a race retains steering only while the control is held',t=
   pulse()
   assert.equal(p.walk,0)
 })
+
+test('bee camera keeps moving through delayed and batched flight snapshots without rewinding',t=>{
+  t.after(()=>players.clear())
+  const {context}=setupControls()
+  const run=code=>vm.runInContext(code,context)
+  run(`
+    let clock=0
+    performance={now:()=>clock}
+    held='KeyW'
+    state={now:0}
+    me={apple:-1,bee:true,walk:2000,body:{ground:true,x:[0,100,0],n:[0,-1,0],forward:[0,0,-1]}}
+    updateMotion(-1)
+    function sample(at,stamp){
+      clock=at
+      state.now=stamp
+      me.airVelocity=[0,0,-18]
+      me.body.x=[0,100,-stamp/5]
+      updateMotion(-1)
+    }
+    sample(90,90)
+  `)
+  const packets=new Map([[390,[180,270,360]],[450,[450]],[810,[810]],[900,[900]]])
+  let previous=0
+  for(let ms=105;ms<=960;ms+=15){
+    for(const stamp of packets.get(ms)||[]){
+      const before=run('cameraLocation('+ms+')[2]')
+      run('sample('+ms+','+stamp+')')
+      assert.ok(Math.abs(run('cameraLocation('+ms+')[2]')-before)<.001)
+    }
+    const z=run('cameraLocation('+ms+')[2]')
+    assert.ok(previous-z>2.9&&previous-z<3.1,'uneven frame at '+ms+' ms')
+    previous=z
+  }
+  assert.ok(run('Math.abs(cameraLocation(10000)[2]-me.body.x[2])<82'))
+  assert.ok(run('Math.abs(cameraLocation(10000)[2]-cameraLocation(9000)[2])<.001'))
+  run('clock=990;state.now=990;me.walk=0;delete me.airVelocity;updateMotion(-1)')
+  assert.equal(run('cameraLocation(1250)[2]'),-180)
+})

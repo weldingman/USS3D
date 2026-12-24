@@ -1310,6 +1310,8 @@ function tick(){
   for(const track of tracks)snowTracks.push([now,...track])
   const snapshots=[...players.values()].map(player=>{
     const {tailSpace,tailHead,links,...p}=player
+    // A bee has no visible worm tail. Avoid shipping every hidden link each tick.
+    if(p.bee)return {...p,trail:[],links:[]}
     if(p.hanging)p.launchVelocity=swings.get(player)?.velocity||[0,0,0]
     return {...p,trail:links.slice(0,5),links:links.map(v=>v.map(x=>Math.round(x*100)/100))}
   })

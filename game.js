@@ -1784,10 +1784,43 @@ let motion=null,climbBlend=null
 function location3(){
   return me.body?me.body.x:me.apple<0?mix3(joints[me.node],joints[me.path[0]]||joints[me.node],me.progress):me.pos.slice()
 }
+// Keep one server tick of interpolation, then coast through short packet gaps.
+// Use the last authoritative velocity, never a camera correction as velocity.
+function flightPosition(pose,now){
+  const elapsed=Math.max(0,now-pose.start)
+  const age=elapsed+pose.lag
+  const extra=Math.max(0,age-90)
+  // Ease to a standstill on a long outage, or as soon as the server is braking.
+  const coast=pose.powered?Math.min(extra,270)+135*(1-Math.exp(-Math.max(0,extra-270)/135)):
+    pose.brake*(1-Math.exp(-extra/pose.brake))
+  const ticks=(Math.min(90,age)+coast)/90-1
+  const blend=Math.max(0,1-elapsed/pose.correctionTime)
+  const position=pose.to.map((v,i)=>v+pose.velocity[i]*ticks+pose.correction[i]*blend)
+  const {floor,ceiling,radius}=World.flightArea
+  position[1]=Math.max(ceiling,Math.min(floor,position[1]))
+  const scale=Math.min(1,radius/Math.hypot(position[0]-270,position[2]-425))
+  position[0]=270+(position[0]-270)*scale
+  position[2]=425+(position[2]-425)*scale
+  return position
+}
+function flightMotion(from,to,now,previous){
+  const stamp=state.now
+  // Distinguish a delayed packet from a skipped one using server timestamps.
+  const delay=previous?.velocity?now-previous.start-(stamp-previous.stamp)+previous.lag:0
+  const lag=Math.max(0,Math.min(405,delay))
+  const velocity=me.airVelocity||[0,0,0]
+  const pose={to,start:now,stamp,lag,velocity,powered:me.walk>stamp,
+    brake:85+120*(me.nectar||0)/World.nectarCapacity,correction:[0,0,0],correctionTime:90}
+  pose.correction=delta3(from,flightPosition(pose,now))
+  // Spread a large reconciliation over several frames rather than snapping back.
+  pose.correctionTime=Math.min(270,90+Math.hypot(...pose.correction)*3)
+  return pose
+}
 function cameraLocation(now){
   if(!motion)return location3()
+  if(motion.velocity)return flightPosition(motion,now)
   // Bridge small gaps in the 90 ms ground snapshots, bounded to 45 ms.
-  const limit=me.body?.ground&&held&&me.walk?1.5:1
+  const limit=!me.bee&&me.body?.ground&&held&&me.walk?1.5:1
   const fraction=Math.min(limit,(now-motion.start)/motion.duration)
   const position=mix3(motion.from,motion.to,fraction)
   if(me.bee)position[1]=Math.min(World.flightArea.floor,position[1])
@@ -1807,12 +1840,18 @@ function updateMotion(previous){
     motion={from:to,to,offsets,start:now,duration:1,body:!!me.body,normal:me.body?.n,heading:me.body?.forward}
     return
   }
-  if(motion.to.every((x,i)=>x===to[i])){
+  if(me.bee&&state&&!me.flower&&!me.comb&&me.airVelocity){
+    const from=cameraLocation(now)
+    const flight=flightMotion(from,to,now,motion)
+    motion={...motion,...flight,from,offsets,duration:90,oldNormal:motion.normal,oldHeading:motion.heading}
+    return
+  }
+  if(!motion.velocity&&motion.to.every((x,i)=>x===to[i])){
     motion.offsets=offsets
     return
   }
   const from=cameraLocation(now)
-  motion={...motion,from,to,oldOffsets:tailOffsetsAt(motion,now),offsets,start:now,duration:me.apple<0||me.falling||me.hanging?92:164,
+  motion={...motion,velocity:null,from,to,oldOffsets:tailOffsetsAt(motion,now),offsets,start:now,duration:me.apple<0||me.falling||me.hanging?92:164,
     oldNormal:motion.normal,oldHeading:motion.heading}
 }
 const pressed=new Set()
