@@ -451,13 +451,13 @@ function connect(){
     el('score').textContent=String(me.score).padStart(3,'0')
     el('score').style.color=colors[id]
     const rank=el('rank')
-    const summary=state.players.map(p=>p.id+':'+playerName(p)+':'+p.score+':'+p.length).join('|')
+    const summary=state.players.map(p=>p.id+':'+playerName(p)+':'+p.score+':'+p.length+':'+!!p.bee).join('|')
     if(rank.lastSummary!==summary){
       rank.lastSummary=summary
       rank.replaceChildren(...state.players.map(p=>{
         const item=document.createElement('span')
         item.style.color=colors[p.id]
-        item.textContent='■ '+playerName(p)+(p.id===id?' (sina)':'')+' '+p.score+' · '+tailLength(p)+' lüli'
+        item.textContent=(p.bee?'🐝 ':'■ ')+playerName(p)+(p.id===id?' (sina)':'')+' '+p.score+(p.bee?' · mesilane':' · '+tailLength(p)+' lüli')
         return item
       }))
     }
@@ -864,9 +864,18 @@ function drawBee(flowers,time,phase,surface,door,visible){
   const ahead=hiveFlight(flowers,time+.04,phase,door)
   beeModel([x,y,z],Math.atan2(ahead[2]-z,ahead[0]-x),time,phase,surface)
 }
-function beeModel([x,y,z],yaw,time,phase,surface,size=1){
+function drawPlayerBee(player,center,time,surface){
+  const [dx,,dz]=surfaceAxes(player.body,player.look?.[0]||0,0,null)[2]
+  const tilt=Math.max(-.5,Math.min(.5,(player.airVelocity?.[1]||0)*.025))
+  beeModel(center,Math.atan2(dz,dx),time,player.id,surface,4,tilt,player)
+}
+function beeModel([x,y,z],yaw,time,phase,surface,size=1,tilt=0,player){
   const c=Math.cos(yaw),s=Math.sin(yaw)
-  const point=(u,h,v)=>[x+size*(c*u-s*v),y+size*h,z+size*(s*u+c*v)]
+  const cosTilt=Math.cos(tilt),sinTilt=Math.sin(tilt)
+  const point=(u,h,v)=>{
+    const along=u*cosTilt-h*sinTilt
+    return [x+size*(c*along-s*v),y+size*(u*sinTilt+h*cosTilt),z+size*(s*along+c*v)]
+  }
   const dark='#342520',gold='#ffbf19'
   const ring=(u,r)=>Array.from({length:6},(_,i)=>point(u,r*Math.sin(i*Math.PI/3),r*Math.cos(i*Math.PI/3)))
   let prev=ring(-3.8,.15)
@@ -878,8 +887,21 @@ function beeModel([x,y,z],yaw,time,phase,surface,size=1){
     }
     prev=next
   }
-  const flap=.62+.5*Math.sin(time*47+phase)
+  const resting=player?.flower||player?.comb
+  const flap=resting ? .18 : .62+.5*Math.sin(time*47+phase)
   for(const side of [-1,1]){
+    if(player){
+      // Bright eyes and feelers distinguish player bees from meadow visitors.
+      const eye=(u,h)=>point(2.5+u,-.46+h,side*(1.12-.65*u))
+      const disk=(r,offset)=>Array.from({length:8},(_,i)=>
+        eye(offset+r*Math.cos(i*Math.PI/4),r*Math.sin(i*Math.PI/4)))
+      surface(disk(.58,0),'#fff8df')
+      surface(disk(.32,.14).map(([a,b,d])=>[a-s*side*.3,b,d+c*side*.3]),'#1d1921')
+      surface([point(2,-1,.52*side),point(2.32,-1,.52*side),
+        point(3.32,-2.62,1.26*side),point(3.05,-2.62,1.26*side)],dark)
+      const tip=(u,h)=>point(3.18+u,-2.65+h,1.26*side)
+      surface([tip(-.32,0),tip(0,-.32),tip(.32,0),tip(0,.32)],gold)
+    }
     const wing=(u,r)=>point(u,-1.3-r*Math.sin(flap),side*(.6+r*Math.cos(flap)))
     surface([wing(.8,0),wing(.5,3),wing(-1,4.4),wing(-2.5,3.8),wing(-2.4,2),wing(-.6,0)],'#def7ff')
   }
@@ -1122,6 +1144,15 @@ function orchard(){
   const ctx=drawingContext,queue=[]
   const project=([x,y,z])=>rotatePoint(x,y,z,treeYaw,treePitch,1)
   const screen=joints.map(p=>project(sway(p)))
+  const beeTags=[]
+  for(const player of state.players){
+    if(!player.bee)continue
+    const center=delta3(player.body.x,grove[me.tree])
+    const [x,y]=project(center)
+    if(Math.hypot(...center)>565||Math.abs(x)*unit>width/2||Math.abs(y)*unit>height/2)continue
+    drawPlayerBee(player,center,breezeTime,(poly,paint)=>face(poly.map(project),paint))
+    beeTags.push({player,x,y})
+  }
   targets=[]
   function face(poly,color,lineWidth=0){
     queue.push({poly,color,lineWidth,z:poly.reduce((s,p)=>s+p[2],0)/poly.length})
@@ -1195,6 +1226,7 @@ function orchard(){
   }
   ctx.restore()
   if(weather.winter)orchardSnow(ctx,breezeTime)
+  for(const {player,x,y} of beeTags)nameTag(player,x,y-34)
   drawFlightPreview(ctx,p=>project(delta3(p,grove[me.tree])),unit)
   for(const p of state.players.filter(p=>p.tree===me.tree&&(!p.body?.ground||p.flight)&&(p.apple<0||p.hanging||flying(p.apple))).sort((a,b)=>(a.id===id)-(b.id===id))){
     const a=screen[p.node],b=screen[p.path[0]]||a
@@ -1987,10 +2019,9 @@ function drawFPV(){
     }
     if(tree&&player.bee){
       const center=delta3(player.body.x,origin)
-      if(player.id!==id&&visible(center,18)){
-        const [dx,,dz]=surfaceAxes(player.body,player.look?.[0]||0,0,null)[2]
-        beeModel(center,Math.atan2(dz,dx),frameTime/1000,player.id,surface,3)
-        if(camera(center)[2]>near)tags.push({player,v:camera(center),radius:15})
+      if(player.id!==id&&visible(center,26)){
+        drawPlayerBee(player,center,frameTime/1000,surface)
+        if(camera(center)[2]>near)tags.push({player,v:camera(center),radius:24})
       }
       continue
     }
@@ -3012,6 +3043,15 @@ function orchardMap(axes,large=false){
   noStroke();fill('#356a66');rect(hx-7,hy-5,14,3)
   fill('#432711');rect(hx-2,hy+1,4,2)
   if(large){textSize(7);fill('#ffdf86');text('Taru · mesi '+(state.honey||0),hx,hy-10)}
+  for(const player of state.players){
+    if(!player.bee||player.id===id)continue
+    const [u,v]=mapPoint(player.body.x)
+    noStroke();textSize(large?10:14);text('🐝',u,v)
+    if(large){
+      fill(colors[player.id]);stroke('#091326');strokeWeight(1.6)
+      textSize(6);text(playerName(player),u,v-9)
+    }
+  }
   const [x,y]=mapPoint(me.body.x)
   translate(x,y)
   rotate(atan2(axes[2][2],axes[2][0]))
@@ -3026,7 +3066,7 @@ function nameTag(p,x,y){
   const zoom=drawingContext.getTransform().a||1
   const size=13/zoom
   textSize(size);textStyle(BOLD);textAlign(CENTER,CENTER)
-  const name=playerName(p)+' · '+tailLength(p),w=textWidth(name)+size*1.35,h=size*1.65
+  const name=p.bee?'🐝 '+playerName(p):playerName(p)+' · '+tailLength(p),w=textWidth(name)+size*1.35,h=size*1.65
   const limit=height/(2*zoom)-h/2
   y=constrain(y,-limit,limit)
   x=constrain(x,(w-width/zoom)/2,(width/zoom-w)/2)

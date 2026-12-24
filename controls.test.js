@@ -1042,3 +1042,29 @@ test('bee bank eases into a turn without changing aim and levels in hover',()=>{
   assert.ok(Math.abs(level)<.001)
   players.clear()
 })
+
+test('other players see a striped bee with moving wings that settle on a flower',t=>{
+  t.after(()=>players.clear())
+  const {context}=setupControls()
+  const result=vm.runInContext(`(()=>{
+    const other={bee:true,id:1,body:{forward:[0,0,-1],n:[0,-1,0]},look:[Math.PI/2,0],airVelocity:[8,-10,0]}
+    const render=time=>{
+      const faces=[]
+      drawPlayerBee(other,[200,120,350],time,(poly,color)=>{
+        if(!poly.flat().every(Number.isFinite))throw Error('invalid player bee')
+        faces.push({poly,color})
+      })
+      return faces
+    }
+    const a=render(0),b=render(.03)
+    other.flower={bed:2}
+    return [a,b,render(0),render(.03)]
+  })()`,context)
+  const [a,b,c,d]=result
+  assert.equal(a.filter(face=>face.color==='#def7ff').length,2)
+  assert.equal(a.filter(face=>face.color==='#fff8df').length,2)
+  assert.ok(a.some(face=>face.color==='#ffbf19'))
+  assert.ok(a.some(face=>face.color==='#342520'))
+  assert.notDeepEqual(a,b)
+  assert.deepEqual(c,d)
+})
