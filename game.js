@@ -1916,6 +1916,15 @@ function bankBeeCamera(axes,now){
   beeBank+=(beeRoll*.32-beeBank)*(1-Math.exp(-elapsed/95))
   return [mixDir(right,down,-beeBank),mixDir(down,right,beeBank),forward]
 }
+function flightHint(player){
+  const [x,y,z]=player.body.x
+  const distance=Math.hypot(x-270,z-425)
+  const {radius,turnWidth,ceiling,climbZone}=World.flightArea
+  if(y<ceiling+climbZone)return 'Kõrguspiir · suuna pilk alla'
+  if(distance>radius-turnWidth)return 'Lennuala serv · pööra aeda'
+  if(distance>World.orchardRadius)return 'Maandumiseks naase aeda'
+  return player.nectar>=World.nectarCapacity?'Vii nektar tarusse':'Mesilane · kõrgus '+Math.round(290-y)
+}
 function beeChaseCamera(base,now){
   // Limit only the camera pitch. Flight input still uses the full look angle.
   const pitch=Math.max(-.36,Math.min(1.32,lookPitch+.16))
@@ -2245,7 +2254,7 @@ function drawFPV(){
     fill('#ffdb67')
     text('Nektar '+(me.nectar||0)+' / '+World.nectarCapacity+'     ·     Mesi tarus '+(state.honey||0),0,height*.4-35)
   }
-  const beeHint=me.bloom!=null?(touchUI?'Maandu õiele':'Tühik · Maandu õiele'):me.bee?(me.nectar>=World.nectarCapacity?'Vii nektar tarusse':'Mesilane · kõrgus '+Math.round(290-me.body.x[1])):
+  const beeHint=me.bloom!=null?(touchUI?'Maandu õiele':'Tühik · Maandu õiele'):me.bee?flightHint(me):
     World.atHive(me)?'Keeruta · '+Math.floor(Math.abs(me.spin||0)*180/Math.PI)+'° / 1080°':null
   fill('#ffffff');text(beeHint||(skin!==undefined?(targetBlock?(touchUI?'Hammusta':'Tühik · hammusta'):'Sihi õuna · R'):me.flight?'Lend':state.hedgehogs?.some(h=>h.target===id)?'Siil jälitab sind!':me.falling?'Kukud…':me.hanging?swingGuide():tree?(me.body.ground?(me.body.bridge?'Sild':onIce()?'Jääl':belowIce()?'Jääauk on idas':inRiver()?(me.body.diving?'↑ Pinnale':'↓ Sukeldu'):World.nearRally(me)?'Õunaralli · F':World.nearChess(me)?window.chessTable.hint():boardFace&&canWrite(boardFace.side)?'Klõpsa tahvlil':'Maapind'):me.body.limb<=3?'Tüvi':'Oks'):'↑  '+focus.label),0,height*.4)
 }
@@ -3048,8 +3057,14 @@ function orchardMap(axes,large=false){
   if(!large)translate(width/2-size*.55,-height/2+size*.55)
   scale(size/160)
   noStroke();fill('#091326e8');rect(-80,-80,160,160,14)
-  const mapPoint=([x,,z])=>[(x-270)*.068,(z-425)*.068]
-  stroke('#29475a');strokeWeight(1);noFill();circle(0,0,143)
+  const extent=me.bee?World.flightArea.radius:World.orchardRadius
+  const mapScale=71/extent
+  const mapPoint=([x,,z])=>[(x-270)*mapScale,(z-425)*mapScale]
+  stroke('#49647a');strokeWeight(1);noFill();circle(0,0,2*World.orchardRadius*mapScale)
+  if(me.bee){
+    const edge=Math.hypot(me.body.x[0]-270,me.body.x[2]-425)>extent-World.flightArea.turnWidth
+    stroke(edge?'#ffbf43':'#8fcbd8');circle(0,0,142)
+  }
   noStroke();fill(blendSeason('#a7def7','#359eb5'))
   beginShape()
   for(const [x,z,r] of riverSections)vertex(...mapPoint([x,0,z-r]))
@@ -3112,6 +3127,7 @@ function orchardMap(axes,large=false){
   for(const player of state.players){
     if(!player.bee||player.id===id)continue
     const [u,v]=mapPoint(player.body.x)
+    if(Math.hypot(u,v)>72)continue
     noStroke();textSize(large?10:14);text('🐝',u,v)
     if(large){
       fill(colors[player.id]);stroke('#091326');strokeWeight(1.6)

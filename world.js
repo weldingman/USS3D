@@ -8,6 +8,8 @@ const World=(()=>{
   const grove=[[0,0,0],[0,0,850],[810,0,415]]
   const hiveBase=[190,290,730]
   const nectarCapacity=5
+  const flightArea={radius:1450,turnWidth:260,ceiling:-640,climbZone:150}
+  const orchardRadius=1050
   function honeyMeter(game,now){
     const progress=Math.max(0,now-game.start)/(1800-game.hits*150)
     const position=1-Math.abs(1-progress%2)
@@ -37,7 +39,7 @@ const World=(()=>{
   function canLandBee(p){
     if(!p?.bee||p.flower||p.comb)return false
     const [x,y,z]=p.body.x
-    return y>=260&&!riverAt(x,z)&&!grove.some(([a,,b])=>Math.hypot(x-a,z-b)<60)&&
+    return y>=260&&Math.hypot(x-270,z-425)<=orchardRadius&&!riverAt(x,z)&&!grove.some(([a,,b])=>Math.hypot(x-a,z-b)<60)&&
       ![hiveBase,noticeBoard,chessBoard,rallyIsland].some(([a,,b])=>Math.abs(x-a)<65&&Math.abs(z-b)<45)
   }
   function atHive(p){
@@ -381,6 +383,6 @@ const joints=nodes.map(([x,y,z],i)=>{
     if(tile==='*')run.gems.add(x+','+z)
     return tile
   }
-  return {canLandBee,honeyMeter,meadow,flowerGrowth,nectarCapacity,hiveBase,atHive,chamber,falls,atCaveDoor,caveLevel,newCave,moveCave,setThaw,iceEdge,channelAt,weather,bridges,bridgeWidth,bridgeLength,bridgeHeight,bridgeAt,bankLimits,riverAt,riverSections,bottomLayer,fruitRock,launchPoint,flightStep,grove,rallyIsland,nearRally,chessBoard,nearChess,nearBoard,hedge,noticeBoard,anchors,core,groundY,flightTime,landingTime,fruitCenter,onPeel,pickBlock,joints,radii,attach,crawl,bark,nodes,ends,points,cells,key,shape,dirs,route}
+  return {flightArea,orchardRadius,canLandBee,honeyMeter,meadow,flowerGrowth,nectarCapacity,hiveBase,atHive,chamber,falls,atCaveDoor,caveLevel,newCave,moveCave,setThaw,iceEdge,channelAt,weather,bridges,bridgeWidth,bridgeLength,bridgeHeight,bridgeAt,bankLimits,riverAt,riverSections,bottomLayer,fruitRock,launchPoint,flightStep,grove,rallyIsland,nearRally,chessBoard,nearChess,nearBoard,hedge,noticeBoard,anchors,core,groundY,flightTime,landingTime,fruitCenter,onPeel,pickBlock,joints,radii,attach,crawl,bark,nodes,ends,points,cells,key,shape,dirs,route}
 })()
 if(typeof module!=='undefined')module.exports=World

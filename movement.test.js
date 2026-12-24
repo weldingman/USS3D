@@ -1165,3 +1165,50 @@ test('nectar slows acceleration and climbing, increases coasting and preserves h
   drive(-1.57,1)
   assert.ok(bees.every(p=>p.body.x[1]<270))
 })
+
+test('bees cross the walking boundary and bank continuously along the flight perimeter',t=>{
+  t.after(()=>players.clear())
+  const {flightArea,orchardRadius,nectarCapacity,canLandBee}=require('./world')
+  for(const nectar of [0,nectarCapacity]){
+    const p={node:0,id:0}
+    leave(p)
+    players.set(0,p)
+    Object.assign(p,{bee:true,nectar,body:{ground:true,x:[270,270,425-orchardRadius+15],forward:[0,0,-1],n:[0,-1,0]}})
+    const radius=()=>Math.hypot(p.body.x[0]-270,p.body.x[2]-425)
+    for(let i=0;i<65;i++){
+      const before=p.body.x
+      command(p,'m1000,0')
+      tick()
+      assert.ok(radius()<=flightArea.radius+.001)
+      if(i>5){
+        assert.ok(radius()>orchardRadius)
+        assert.ok(p.body.x[0]>=before[0]-.001)
+        assert.ok(Math.hypot(...p.airVelocity)>10)
+        assert.equal(canLandBee(p),false)
+      }
+    }
+    assert.ok(p.body.x[0]>900)
+    const [x,,z]=p.body.x
+    p.body.forward=[(270-x)/radius(),0,(425-z)/radius()]
+    for(let i=0;i<35;i++){command(p,'m1000,0');tick()}
+    assert.ok(radius()<orchardRadius)
+  }
+})
+
+test('climbing slows near the raised ceiling and descent remains possible',t=>{
+  t.after(()=>players.clear())
+  const {flightArea}=require('./world')
+  const p={node:0,id:0}
+  leave(p)
+  players.set(0,p)
+  Object.assign(p,{bee:true,body:{ground:true,x:[270,-450,425],forward:[0,0,-1],n:[0,-1,0]}})
+  command(p,'look:0,-1.5708')
+  for(let i=0;i<35;i++){command(p,'m1000,0');tick()}
+  assert.ok(p.body.x[1]<-480&&p.body.x[1]>=flightArea.ceiling)
+  assert.ok(Math.abs(p.airVelocity[1])<2)
+  const top=p.body.x[1]
+  command(p,'look:0,1.5708')
+  command(p,'m1000,0')
+  tick()
+  assert.ok(p.body.x[1]>top)
+})

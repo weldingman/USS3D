@@ -484,7 +484,7 @@ function groundStep(p,walking){
       return true
     }
   }
-  const scale=Math.min(1,1050/Math.hypot(x-270,z-425))
+  const scale=Math.min(1,orchardRadius/Math.hypot(x-270,z-425))
   const u=270+(x-270)*scale,v=425+(z-425)*scale
   // Swimmers keep their depth under the span. Only a dry approach boards it.
   const bridge=bridgeAt(u,v)
@@ -607,7 +607,7 @@ function caveCommand(p,action){
   }
   if(tile==='E')caveRuns.delete(p)
 }
-const {canLandBee,honeyMeter,atHive,hiveBase,meadow,flowerGrowth,nectarCapacity}=require('./world')
+const {flightArea,orchardRadius,canLandBee,honeyMeter,atHive,hiveBase,meadow,flowerGrowth,nectarCapacity}=require('./world')
 const beds=meadow(),pickedBeds=new Map()
 let honey=0
 function nearestFlower(p){
@@ -700,6 +700,25 @@ function turnAtHive(p,yaw){
   p.walk=0
   p.body.x=[p.body.x[0],210,p.body.x[2]]
 }
+function easeFlightEdge(body,target,x,y,z){
+  const {radius,turnWidth,ceiling,climbZone}=flightArea
+  const smooth=t=>t<=0?0:t>=1?1:t*t*(3-2*t)
+  if(target[1]<0)target[1]*=smooth((y-ceiling)/climbZone)
+  const distance=Math.hypot(x-270,z-425)
+  if(distance<=radius-turnWidth)return target
+  const nx=(x-270)/distance,nz=(z-425)/distance
+  const outward=target[0]*nx+target[2]*nz
+  if(outward<.001)return target
+  // Turn the flight frame with the thrust. A held direction then follows
+  // one continuous arc instead of alternating sides on a head-on approach.
+  const side=target[2]*nx-target[0]*nz
+  const turn=smooth((distance-radius+turnWidth)/turnWidth)
+  const angle=(side<0?-1:1)*Math.min(.21*turn,Math.atan2(outward,Math.abs(side))+.06)
+  const c=Math.cos(angle),s=Math.sin(angle)
+  const rotate=([u,h,v])=>[u*c-v*s,h,u*s+v*c]
+  body.forward=rotate(body.forward)
+  return rotate(target)
+}
 function beeStep(p,now){
   // Velocity is in world units per 90 ms tick, independent of camera turns.
   const powered=p.walk>now
@@ -714,7 +733,8 @@ function beeStep(p,now){
   const load=(p.nectar||0)/nectarCapacity
   const speed=22-4*load
   // Positive Y points down. A full bee can still hover without input.
-  const target=[speed*(a*u-b*v),vertical*(vertical<0?20-9*load:20+2*load),speed*(b*u+a*v)]
+  const thrust=[speed*(a*u-b*v),vertical*(vertical<0?20-9*load:20+2*load),speed*(b*u+a*v)]
+  const target=easeFlightEdge(p.body,thrust,x,y,z)
   const previous=p.airVelocity||[0,0,0]
   const response=powered ? .42-.18*load : (p.bloom!=null ? .68 : .52)-.23*load
   const velocity=previous.map((value,i)=>value+(target[i]-value)*response)
@@ -723,8 +743,8 @@ function beeStep(p,now){
     return
   }
   const dx=x-270+velocity[0],dz=z-425+velocity[2]
-  const scale=Math.min(1,1050/Math.hypot(dx,dz))
-  const next=[270+dx*scale,Math.max(-480,Math.min(270,y+velocity[1])),425+dz*scale]
+  const scale=Math.min(1,flightArea.radius/Math.hypot(dx,dz))
+  const next=[270+dx*scale,Math.max(flightArea.ceiling,Math.min(270,y+velocity[1])),425+dz*scale]
   // Discard blocked momentum at the ceiling, ground and orchard edge.
   p.airVelocity=next.map((value,i)=>value-p.body.x[i])
   p.body.x=next
