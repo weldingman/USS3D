@@ -252,6 +252,45 @@ paper.onkeydown=e=>{
   if(e.key==='Escape')closePaper()
   if(e.key==='Enter'&&!note.hidden&&!note.readOnly&&note.value.trim())loadPaper(true)
 }
+const combDialog=el('combGame')
+let meterFrame=null
+function pressComb(){
+  if(!me?.comb||meterFrame===null)return
+  send('comb:'+me.comb.start+':'+meterFrame)
+  meterFrame=null
+}
+el('fillComb').onclick=pressComb
+el('leaveComb').onclick=()=>send('comb:cancel')
+combDialog.oncancel=e=>{e.preventDefault();send('comb:cancel')}
+function drawMeter(){
+  const game=me.comb
+  if(!game||!combDialog.open)return
+  const now=Math.round(state.now+performance.now()-state.received)
+  const meter=World.honeyMeter(game,now)
+  meterFrame=now<game.start?null:now
+  el('combNeedle').style.left=meter.position*100+'%'
+  el('combZone').style.left=(meter.center-meter.radius)*100+'%'
+  el('combZone').style.width=meter.radius*200+'%'
+  el('combNeedle').classList.toggle('inside',meter.inside)
+}
+function syncComb(){
+  const game=me.comb
+  if(!game){
+    if(combDialog.open)combDialog.close()
+    return
+  }
+  if(!combDialog.open){
+    stopWalking()
+    drag=null
+    if(document.pointerLockElement===arena)document.exitPointerLock()
+    combDialog.showModal()
+  }
+  for(let i=0;i<3;i++)el('cell'+i).classList.toggle('filled',i<game.hits)
+  el('combScore').textContent='Nektar '+me.nectar+'  ·  Kärjekannud '+game.hits+' / 3'
+  el('combHelp').textContent=game.missed?'Läks mööda! Proovi kuldses alas uuesti.':
+    'Vajuta nuppu, kui näidik on kuldses alas.'
+  drawMeter()
+}
 const flowerDialog=el('flowerGame')
 const petals=Array.from({length:5},(_,i)=>{
   const button=el('petal'+i)
@@ -359,6 +398,7 @@ function connect(){
     const cargo=me?.nectar
     me=state.players.find(p=>p.id===id)
     syncFlower()
+    syncComb()
     if(lastFlower&&!me.flower&&me.bee){
       const notice=el('duel')
       notice.textContent=me.nectar>(cargo||0)?'Nektar +1 · '+me.nectar+' / '+World.nectarCapacity:
@@ -496,6 +536,7 @@ function connect(){
     }else if(fpv&&World.atHive(me))el('hint').textContent='Tarus on '+(state.honey||0)+' ühikut mett · Mesilaseks saamiseks tee kolm täispööret'
   }
   ws.onclose=e=>{
+    if(combDialog.open)combDialog.close()
     if(flowerDialog.open)flowerDialog.close()
     window.rallyUI?.close()
     window.chessTable?.close()
@@ -551,6 +592,13 @@ el('eat').onclick=()=>{
   send('bite:'+targetBlock.k+':'+targetBlock.dir.join(','))
 }
 window.addEventListener('keydown',e=>{
+  if(me?.comb){
+    if(e.code==='Space'){
+      e.preventDefault()
+      if(!e.repeat)pressComb()
+    }
+    return
+  }
   if(me?.flower){
     if(/^Digit[1-5]$/.test(e.code)&&!e.repeat)pickDrop(Number(e.code.slice(-1))-1)
     if(e.code==='Space')e.preventDefault()
@@ -1568,6 +1616,7 @@ function drawChamber(ctx,t){
 }
 
 function draw(){
+  if(me?.comb)drawMeter()
   boardFace=null
   window.rallyUI?.clear()
   window.chessTable?.clear()
@@ -1691,7 +1740,7 @@ el('fpv').onclick=()=>{
   mouseMode()
 }
 document.addEventListener('mousemove',e=>{
-  if(!fpv||!freeMouse||!me||me.flower||e.sourceCapabilities?.firesTouchEvents)return
+  if(!fpv||!freeMouse||!me||me.flower||me.comb||e.sourceCapabilities?.firesTouchEvents)return
   lookYaw+=e.movementX*.0045
   lookPitch=Math.max(-Math.PI/2,Math.min(Math.PI/2,lookPitch+e.movementY*.0045))
 })

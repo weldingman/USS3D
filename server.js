@@ -53,6 +53,7 @@ function appleAt(p,node){
 }
 const swings=new WeakMap()
 function leave(p,fall=false){
+  delete p.comb
   delete p.flower
   delete p.bloom
   delete p.bee
@@ -605,7 +606,7 @@ function caveCommand(p,action){
   }
   if(tile==='E')caveRuns.delete(p)
 }
-const {atHive,hiveBase,meadow,flowerGrowth,nectarCapacity}=require('./world')
+const {honeyMeter,atHive,hiveBase,meadow,flowerGrowth,nectarCapacity}=require('./world')
 const beds=meadow(),pickedBeds=new Map()
 let honey=0
 function nearestFlower(p){
@@ -630,10 +631,12 @@ function nearestFlower(p){
   return nearest
 }
 function takeOff(p){
+  const fromHive=!!p.comb
+  delete p.comb
   delete p.flower
   delete p.bloom
   p.walk=0
-  p.body.x=[p.body.x[0],232,p.body.x[2]]
+  p.body.x=[p.body.x[0],232,p.body.x[2]+(fromHive?65:0)]
 }
 function flowerCommand(p,s,now){
   const game=p.flower
@@ -654,12 +657,32 @@ function flowerCommand(p,s,now){
     takeOff(p)
   }else game.petal=(game.petal+1+Math.floor(Math.random()*4))%5
 }
-function forage(p){
+function combCommand(p,s,now){
+  const game=p.comb
+  if(s==='comb:cancel')return takeOff(p)
+  const match=/^comb:(\d+):(\d+)$/.exec(s)
+  if(!match||Number(match[1])!==game.start)return
+  // Judge the frame the player saw, allowing for the network round trip.
+  const at=Number(match[2])
+  if(at<game.start||at<now-450||at>now+50)return
+  const {inside}=honeyMeter(game,at)
+  if(inside&&++game.hits===3){
+    honey+=p.nectar
+    delete p.nectar
+    return takeOff(p)
+  }
+  game.missed=!inside
+  game.start=now+250
+}
+function forage(p,now){
   const [x,y,z]=p.body.x
   const [hx,hy,hz]=hiveBase
   if(p.nectar&&z>=hz&&Math.hypot(x-hx,y-(hy-20),z-(hz+28))<=55){
-    honey+=p.nectar
-    delete p.nectar
+    p.walk=0
+    delete p.bloom
+    p.body.x=[hx,hy-20,hz+28]
+    p.comb={start:now,hits:0}
+    return
   }
   p.bloom=nearestFlower(p)?.bed
 }
@@ -691,6 +714,7 @@ function landBee(p){
   const [x,,z]=p.body.x
   if(riverAt(x,z)||grove.some(([a,,b])=>Math.hypot(x-a,z-b)<60)||
     [hiveBase,noticeBoard,chessBoard,rallyIsland].some(([a,,b])=>Math.abs(x-a)<65&&Math.abs(z-b)<45))return
+  delete p.comb
   delete p.flower
   delete p.bloom
   delete p.bee
@@ -724,6 +748,7 @@ function command(p,s){
   if(inFlight(p.body?.peel??p.apple))return
   if(p.flight||p.falling&&p.body?.ground)return
   if(p.bee){
+    if(p.comb)return combCommand(p,s,Date.now())
     if(p.flower||s.startsWith('flower:'))return flowerCommand(p,s,Date.now())
     if(s==='landBee')return landBee(p)
     if(s!=='stop'&&s!=='resume'&&!/^m-?\d{1,4},-?\d{1,4}$/.test(s))return
@@ -1150,11 +1175,12 @@ function tick(){
   for(const p of players.values()){
     if(inFlight(p.body?.peel??p.apple))continue
     if(p.bee){
+      if(p.comb)continue
       if(p.flower){
         if(forageTime>=p.flower.until)takeOff(p)
       }else{
         beeStep(p)
-        forage(p)
+        forage(p,forageTime)
       }
       continue
     }

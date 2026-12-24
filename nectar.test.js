@@ -75,7 +75,36 @@ test('bees share blooming patches and turn their cargo into persistent honey onl
   assert.equal(saveWorld().honey,0)
   p.body.x=[x,270,z+28]
   tick()
+  assert.equal(p.comb.hits,0)
+  command(p,'landBee')
+  command(p,'m1000,0')
   tick()
+  assert.deepEqual(p.body.x,[x,270,z+28])
+  assert.equal(saveWorld().honey,0)
+  command(p,'comb:cancel')
+  tick()
+  assert.ok(!p.comb)
+  assert.equal(p.nectar,nectarCapacity)
+  p.body.x=[x,270,z+28]
+  tick()
+  const press=ms=>{
+    now=p.comb.start+ms
+    const action='comb:'+p.comb.start+':'+now
+    command(p,action)
+    command(p,action)
+  }
+  press(50)
+  assert.equal(p.comb.hits,0)
+  assert.equal(p.comb.missed,true)
+  press(1100)
+  assert.equal(p.comb.hits,1)
+  press(580)
+  assert.equal(p.comb.hits,2)
+  assert.equal(saveWorld().honey,0)
+  assert.equal(p.nectar,nectarCapacity)
+  press(1080)
+  tick()
+  assert.ok(!p.comb)
   assert.ok(!p.nectar)
   const delivered=saveWorld()
   assert.equal(delivered.honey,nectarCapacity)

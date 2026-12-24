@@ -132,6 +132,24 @@ button{min-height:38px}#hint{margin:6px 0;font-size:12px}section{height:auto;min
 #bloom:after{content:'';position:absolute;inset:36%;border-radius:50%;background:radial-gradient(#9c510b 16%,transparent 20%) 0 0/9px 9px,#ffbb28;box-shadow:inset 0 0 12px #cb6504,0 0 0 4px #ffe988;pointer-events:none}
 #leaveFlower{background:#d6f7e7;box-shadow:none}
 @media(max-height:460px){#flowerGame{padding:8px}#flowerGame h2{font-size:16px}#bloom{width:45dvh;margin-bottom:0}}
+#combGame{width:min(94vw,420px);max-height:96dvh;padding:clamp(12px,4vmin,26px);border:1px solid #d59847;border-radius:24px;color:#fff4d8;text-align:center;background:radial-gradient(ellipse at 50% 28%,#714220,#301b17 76%);box-shadow:0 22px 80px #000b}
+#combGame::backdrop{background:#150e09bd;backdrop-filter:blur(4px)}
+#combGame h2{margin:0;font-size:clamp(19px,5vmin,26px)}
+#combScore{margin:8px 0;color:#ffdc91;font-weight:bold}
+#combCells{display:flex;justify-content:center;gap:4px;margin:12px auto}
+#combCells i,#combCells i:before{clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%)}
+#combCells i{position:relative;width:min(17vw,14dvh,68px);aspect-ratio:.87;background:linear-gradient(#ffdf87,#c97928)}
+#combCells i:before{content:'';position:absolute;inset:4px;background:linear-gradient(#321709,#79401b)}
+#combCells .filled:before{background:radial-gradient(ellipse at 30% 24%,#fff5b4 4%,transparent 14%),linear-gradient(145deg,#fff378,#ffb100 55%,#e96a00)}
+#combHelp{margin:8px 0;font-size:14px;line-height:1.35}
+#combTrack{height:24px;position:relative;background:#1a110e;border:2px solid #aa7348;border-radius:20px;margin:20px 6px}
+#combZone,#combNeedle{position:absolute;top:0;bottom:0;border-radius:8px}
+#combZone{background:repeating-linear-gradient(120deg,#ffbd22 0 7px,#ffe578 7px 12px);box-shadow:0 0 12px #fb04}
+#combNeedle{width:7px;top:-8px;bottom:-8px;background:white;transform:translateX(-50%);box-shadow:0 0 0 2px #32180b}
+#combNeedle.inside{background:#7affcd;box-shadow:0 0 0 2px #174438,0 0 12px #7affcd}
+#fillComb{background:#ffd264;box-shadow:0 4px #b15b0c;color:#381e0c;touch-action:manipulation}
+#leaveComb{background:transparent;color:#ffe8b6;box-shadow:none}
+@media(max-height:420px){#combCells{margin:4px auto}#combTrack{margin:13px 6px}#combScore{margin:4px 0}}
 </style>
 <main>
 <header><h1>ÕUNAUSS <em>3D</em></h1><label><span>MÄNGIJA </span><input id="nickname" aria-label="Mängija nimi" placeholder="Sinu nimi" maxlength="16" autocomplete="off"></label><span id="status">Ühendan…</span></header>
@@ -145,6 +163,15 @@ button{min-height:38px}#hint{margin:6px 0;font-size:12px}section{height:auto;min
 <section><button id="fpv">B · FPV</button><button hidden id="mouseMode">Hiir · lohista</button><button id="release" hidden>Lase lahti</button><button id="dive" hidden>Sukeldu</button><button id="eat" hidden>Tühik · hammusta</button><button id="skin" hidden>Koorele</button><button id="back" hidden>↩ Puule</button><button id="near" hidden>Q −</button><button id="far" hidden>E +</button><button id="view" hidden>Vaade · 3D</button><button id="reset">↺</button><div id="hint">Vali õun ja uss ronib selleni mööda oksi.</div></section>
 <footer><span>WASD / nooled · liigu</span><span id="mode">ÕUNAPUU</span><span>◆ +10 PUNKTI</span></footer>
 </main>
+<dialog id="combGame" aria-labelledby="combTitle">
+  <h2 id="combTitle">Tee nektarist mett</h2>
+  <div id="combScore" aria-live="polite"></div>
+  <div id="combCells" aria-hidden="true"><i id="cell0"></i><i id="cell1"></i><i id="cell2"></i></div>
+  <p id="combHelp" aria-live="polite"></p>
+  <div id="combTrack"><span id="combZone"></span><span id="combNeedle"></span></div>
+  <button id="fillComb">Täida kann</button>
+  <button id="leaveComb">Lenda edasi</button>
+</dialog>
 <dialog id="flowerGame" aria-labelledby="flowerTitle">
   <h2 id="flowerTitle">Korja nektarit</h2>
   <p>Taba kolm kuldset tilka. Puuduta õielehte või vajuta 1–5.</p>

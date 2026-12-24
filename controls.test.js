@@ -1007,3 +1007,19 @@ test('flower landing and petal keys use the same commands as touch controls',t=>
   vm.runInContext('leaveFlower()',context)
   assert.equal(vm.runInContext('sent.at(-1)',context),'flower:cancel')
 })
+
+test('honey game accepts the displayed meter frame by space or touch and blocks flight',t=>{
+  t.after(()=>players.clear())
+  const {context,listeners}=setupControls(true)
+  vm.runInContext(`
+    me.bee=true
+    me.comb={start:100,hits:0}
+    meterFrame=1210
+    const actions=[]
+    send=s=>actions.push(s)
+  `,context)
+  listeners.keydown({code:'KeyW'})
+  listeners.keydown({code:'Space',preventDefault(){}})
+  vm.runInContext('meterFrame=1210;pressComb()',context)
+  assert.equal(vm.runInContext('actions.join(",")',context),'comb:100:1210,comb:100:1210')
+})
