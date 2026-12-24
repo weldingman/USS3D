@@ -1,0 +1,77 @@
+const test=require('node:test')
+const assert=require('node:assert/strict')
+const course=require('./bee-course')
+const {bridges,bridgeHeight,nectarCapacity,rallyIsland}=require('./world')
+const {path}=require('./rally')
+const {players,leave,tick,command}=require('./server')
+
+function pilot(nectar=0){
+  const p={node:0,id:0}
+  leave(p)
+  Object.assign(p,{bee:true,nectar,body:{x:course.start.slice(),ground:true,n:[0,-1,0],forward:[0,0,-1]}})
+  return p
+}
+
+test('race starts only at the flagged hive and blocks other bee activities until quit',()=>{
+  const p=pilot()
+  p.body.x=[0,270,500]
+  command(p,'course:start')
+  assert.ok(!p.course)
+  p.body.x=course.start.slice()
+  command(p,'course:start')
+  const run=p.course
+  assert.equal(run.index,0)
+  p.body.x=[190,270,815]
+  command(p,'landBee')
+  command(p,'course:start')
+  assert.equal(p.course,run)
+  assert.ok(p.bee)
+  command(p,'course:quit')
+  assert.ok(!p.course)
+})
+
+test('both bridges require crossing the opening and the rally lap closes on its starting gate',()=>{
+  const {gates,lapStart,lapEnd,rallyLine,crossed}=course
+  const under=gates.filter(g=>g.label==='Silla alt läbi')
+  assert.equal(under.length,bridges.length)
+  for(const [i,g] of under.entries()){
+    const [x,y,z]=g.point
+    assert.equal(x,bridges[i].x)
+    const deck=290-bridgeHeight(z-bridges[i].z)
+    assert.ok(y-g.vertical>deck+4&&y+g.vertical<290)
+    assert.ok(crossed(g,[x+12,y,z],[x-8,y,z]))
+    assert.ok(!crossed(g,[x+12,deck-10,z],[x-8,deck-10,z]))
+    assert.ok(!crossed(g,[x+12,y,z+35],[x-8,y,z+35]))
+  }
+  assert.deepEqual(gates[lapStart].point,gates[lapEnd].point)
+  assert.equal(rallyLine.length,path.length)
+  path.forEach(([x,z],i)=>assert.deepEqual(rallyLine[i],[rallyIsland[0]+(x-500)*.76,-175,rallyIsland[2]+(z-300)*.76]))
+})
+
+test('normal movement commands complete every gate with empty and full cargo',t=>{
+  let now=Date.now()
+  t.mock.method(Date,'now',()=>now)
+  t.after(()=>players.clear())
+  for(const nectar of [0,nectarCapacity]){
+    const p=pilot(nectar)
+    players.set(0,p)
+    command(p,'course:start')
+    const start=now
+    let completed=0
+    for(let i=0;i<2000&&p.course;i++){
+      const target=course.gates[p.course.index].point
+      const [x,y,z]=target.map((v,k)=>v-p.body.x[k])
+      const yaw=Math.atan2(x,-z),pitch=Math.atan2(y,Math.hypot(x,z))
+      command(p,'look:'+yaw+','+pitch)
+      command(p,'m'+Math.round(1000*Math.cos(yaw))+','+Math.round(1000*Math.sin(yaw)))
+      now+=90
+      tick()
+      if(p.course?.index!==completed)completed++
+    }
+    assert.equal(completed,course.gates.length)
+    assert.equal(p.courseResult.time,now-start)
+    assert.equal(p.courseBest,p.courseResult.time)
+    assert.equal(p.nectar,nectar)
+    assert.ok(p.bee&&!p.course)
+  }
+})

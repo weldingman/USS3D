@@ -13,7 +13,7 @@ function setupControls(touch=false){
   const listen=(name,fn)=>{listeners[name]=fn}
   let pulse,period
   const context=vm.createContext({
-    matchMedia:()=>({matches:touch}),viewButton,World:require('./world'),window:{addEventListener:listen},
+    matchMedia:()=>({matches:touch}),viewButton,BeeCourse:require('./bee-course'),World:require('./world'),window:{addEventListener:listen},
     document:{createElement:()=>({style:{}}),getElementById:id=>id==='fpv'?viewButton:({children:[],replaceChildren(){},style:{},classList:{add(){}}}),addEventListener:listen},
     performance,HALF_PI:Math.PI/2,constrain:(v,a,b)=>Math.max(a,Math.min(v,b)),
     location:{protocol:'http:',host:'localhost'},
@@ -1162,4 +1162,30 @@ test('low bee camera prediction and the chase camera stay above the grass',t=>{
   })()`,context)
   assert.equal(baseY,281)
   assert.ok(eyeY<285)
+})
+
+test('bee course gates render at both bridge approaches and along the full rally lap',t=>{
+  t.after(()=>players.clear())
+  const {context,listeners}=setupControls(true)
+  vm.runInContext(`
+    me.bee=true
+    me.body.x=BeeCourse.start
+    const actions=[]
+    send=s=>actions.push(s)
+    updateBeeView()
+    courseButton.onclick()
+  `,context)
+  assert.equal(vm.runInContext('actions.at(-1)',context),'course:start')
+  const counts=vm.runInContext(`BeeCourse.gates.map((gate,index)=>{
+    me.course={index}
+    let gold=0
+    drawCourse((poly,paint)=>{
+      if(!poly.flat().every(Number.isFinite))throw Error('invalid ring geometry')
+      if(paint==='#ffb51f')gold++
+    },()=>true)
+    return gold
+  })`,context)
+  assert.ok(counts.every(n=>n>0))
+  listeners.keydown({code:'KeyF'})
+  assert.equal(vm.runInContext('actions.at(-1)',context),'course:quit')
 })

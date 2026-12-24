@@ -16,7 +16,8 @@ const {identify,identity,storage}=require('./worms')
 const remote=require.main===module?require('./persistence')(__dirname):null
 const worms=storage(__dirname+'/.worms',remote?.changed)
 
-const routes = new Map([['/rally.js','rally.js'],['/rally-ui.js','rally-ui.js'],['/chess-ui.js','chess-ui.js'],['/world.js','world.js'],['/','index.html'],['/game.js','game.js'],['/p5.js','node_modules/p5/lib/p5.min.js']])
+const beeCourse=require('./bee-course')
+const routes = new Map([['/bee-course.js','bee-course.js'],['/rally.js','rally.js'],['/rally-ui.js','rally-ui.js'],['/chess-ui.js','chess-ui.js'],['/world.js','world.js'],['/','index.html'],['/game.js','game.js'],['/p5.js','node_modules/p5/lib/p5.min.js']])
 const server = http.createServer((req,res)=>{
   if(req.url==="/messages")return board(req,res)
   if(req.url==='/')identify(req,res)
@@ -53,6 +54,8 @@ function appleAt(p,node){
 }
 const swings=new WeakMap()
 function leave(p,fall=false){
+  delete p.course
+  delete p.courseResult
   delete p.comb
   delete p.flower
   delete p.bloom
@@ -734,6 +737,13 @@ function beeStep(p,now){
   const speed=22-4*load
   // Positive Y points down. A full bee can still hover without input.
   const thrust=[speed*(a*u-b*v),vertical*(vertical<0?20-9*load:20+2*load),speed*(b*u+a*v)]
+  if(p.course){
+    const {index}=p.course
+    const gate=beeCourse.gates[index]
+    const lap=index>=beeCourse.lapStart&&index<=beeCourse.lapEnd
+    const factor=lap ? .42 : gate.vertical<=41 ? .52 : .79
+    for(let i=0;i<3;i++)thrust[i]*=factor
+  }
   const target=easeFlightEdge(p.body,thrust,x,y,z)
   const previous=p.airVelocity||[0,0,0]
   const response=powered ? .42-.18*load : (p.bloom!=null ? .68 : .52)-.23*load
@@ -790,6 +800,8 @@ function command(p,s){
   if(inFlight(p.body?.peel??p.apple))return
   if(p.flight||p.falling&&p.body?.ground)return
   if(p.bee){
+    if(s.startsWith('course:'))return beeCourse.command(p,s,Date.now())
+    if(p.course&&(s==='landBee'||s.startsWith('flower:')))return
     if(p.comb)return combCommand(p,s,Date.now())
     if(p.flower||s.startsWith('flower:'))return flowerCommand(p,s,Date.now())
     if(s==='landBee')return landBee(p)
@@ -1221,8 +1233,10 @@ function tick(){
       if(p.flower){
         if(forageTime>=p.flower.until)takeOff(p)
       }else{
+        const from=p.body.x
         beeStep(p,forageTime)
-        forage(p,forageTime)
+        if(p.course)beeCourse.advance(p,from,forageTime)
+        else forage(p,forageTime)
       }
       continue
     }

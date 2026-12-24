@@ -529,11 +529,14 @@ function connect(){
     }else if(me.falling)el('mode').textContent='KUKUD'
     updateBeeView()
     if(me.bee){
-      el('mode').textContent='MESILANE'
+      el('mode').textContent=me.course?'LENNURADA':'MESILANE'
       el('release').hidden=!fpv||me.bloom==null
       el('release').textContent=(touchUI?'':'Tühik · ')+'Maandu õiele'
       el('hint').textContent=me.nectar>=World.nectarCapacity?'Koorem täis · Lenda kaardil märgitud taru lennuava juurde':
         weather.thaw<=.35?'Õied avanevad lume sulades':'Lenda madalalt õie juurde ja vali „Maandu õiele“'
+      if(me.course)el('hint').textContent='Lenda läbi kuldse rõnga · Sinised näitavad järgmist lõiku'
+      else if(BeeCourse.near(me))el('hint').textContent='Lennurada · '+BeeCourse.gates.length+' rõngast'+(me.courseBest?' · Rekord '+courseTime(me.courseBest):'')
+      else if(!me.nectar)el('hint').textContent+=' · Lennurada on 1. puu lipuga tarus'
     }else if(fpv&&World.atHive(me))el('hint').textContent='Tarus on '+(state.honey||0)+' ühikut mett · Mesilaseks saamiseks tee kolm täispööret'
   }
   ws.onclose=e=>{
@@ -619,6 +622,10 @@ window.addEventListener('keydown',e=>{
     if(!e.repeat)releaseSwing()
     return
   }
+  if(fpv&&me?.bee&&e.code==='KeyF'){
+    if(!e.repeat)toggleCourse()
+    return
+  }
   if(fpv&&me?.bee&&e.code==='KeyG'){
     if(!e.repeat)landOnGrass()
     return
@@ -689,8 +696,17 @@ function landOnGrass(){
   send('landBee')
 }
 grassButton.onclick=landOnGrass
+const courseButton=el('courseButton')
+function toggleCourse(){
+  if(!fpv||!me?.bee||(!me.course&&!BeeCourse.near(me)))return
+  stopWalking()
+  send(me.course?'course:quit':'course:start')
+}
+courseButton.onclick=toggleCourse
 function updateBeeView(){
-  grassButton.hidden=!fpv||!World.canLandBee(me)
+  courseButton.hidden=!fpv||(!me?.course&&!BeeCourse.near(me))
+  courseButton.textContent=(touchUI?'':'F · ')+(me?.course?'Katkesta':'Alusta lendu')
+  grassButton.hidden=!fpv||!!me?.course||!World.canLandBee(me)
   beeViewButton.hidden=!fpv||!me?.bee
   beeViewButton.textContent=(touchUI?'':'V · ')+(chaseBee?'Silmavaade':'Jälitusvaade')
 }
@@ -791,7 +807,7 @@ function springPalette(){
 // Stable meadow patches let every visitor see the same flowers open.
 const flowerBeds=[]
 // Suspend two nests from the lower limbs, clear of the apples at their tips.
-const hives=[[0,6],[2,4]].map(([tree,node])=>({
+const hives=[[BeeCourse.hiveTree,BeeCourse.hiveNode],[2,4]].map(([tree,node])=>({
   tree,anchor:mix3(joints[node],joints[node+1],.32)
 }))
 const longHive={tree:1,anchor:delta3(add3(World.hiveBase,[0,-60,0]),grove[1])}
@@ -832,9 +848,17 @@ function drawHives(origin,visible,surface,onlyTree){
       if(visible(add3(top,[0,30,0]),78))drawLongHive(top,surface)
       continue
     }
-    if(!visible(add3(top,[0,31,0]),34))continue
+    if(!visible(add3(top,[0,10,0]),70))continue
     const ring=(y,r)=>Array.from({length:12},(_,i)=>
       add3(top,[r*Math.cos(i*Math.PI/6),y,r*Math.sin(i*Math.PI/6)]))
+    if(hive===hives[0]){
+      const flag=(x,y)=>add3(top,[x,y,1])
+      surface([flag(0,5),flag(3,5),flag(3,-39),flag(0,-39)],'#653a23')
+      for(let u=0;u<6;u++)for(let v=0;v<4;v++){
+        const a=u*7,b=v*7-39
+        surface([flag(a,b),flag(a+7,b),flag(a+7,b+7),flag(a,b+7)],(u+v)%2?'#171936':'#fff7db')
+      }
+    }
     let prev=ring(0,4)
     for(const [y,r,color] of [[15,5,'#80502b'],[19,12,'#ffc460'],[24,15,'#eba037'],
       [26,14,'#ad621e'],[31,18,'#ffb842'],[35,16,'#cf7822'],[37,15,'#a85b1e'],
@@ -1918,7 +1942,97 @@ function bankBeeCamera(axes,now){
   beeBank+=(beeRoll*.32-beeBank)*(1-Math.exp(-elapsed/95))
   return [mixDir(right,down,-beeBank),mixDir(down,right,beeBank),forward]
 }
+function courseTime(ms){
+  const tenths=Math.floor(Math.max(0,ms)/100)
+  return Math.floor(tenths/600)+':'+String(Math.floor(tenths/10)%60).padStart(2,'0')+'.'+tenths%10
+}
+function drawCourse(surface,visible){
+  const run=me.course
+  if(!run)return
+  const {gates,lapStart,lapEnd,rallyLine}=BeeCourse
+  for(let i=run.index;i<Math.min(run.index+5,gates.length);i++){
+    const g=gates[i],active=i===run.index
+    if(!visible(g.point,g.r+8))continue
+    const width=active?Math.min(6,g.vertical*.19):2
+    const point=(n,d)=>g.point.map((v,k)=>v+g.side[k]*(g.r+d)*Math.cos(n*Math.PI/16)+
+      g.down[k]*(g.vertical+d)*Math.sin(n*Math.PI/16))
+    for(let n=0;n<32;n++){
+      if(!active&&n%4===3)continue
+      const color=active?(n%4===0?'#fffbd1':'#ffb51f'):'#54e4f6'
+      surface([point(n,0),point(n+1,0),point(n+1,width),point(n,width)],color)
+      if(active)surface([point(n,width),point(n+1,width),point(n+1,width+1.6),point(n,width+1.6)],'#87401a')
+    }
+  }
+  // The illuminated centreline follows every bend of the actual rally path.
+  if(run.index>=lapStart-1&&run.index<=lapEnd){
+    for(let i=0;i<rallyLine.length;i+=2){
+      const a=rallyLine[i],b=rallyLine[(i+1)%rallyLine.length]
+      if(!visible(a,15))continue
+      surface([a,b,add3(b,[0,2,0]),add3(a,[0,2,0])],'#91f8e4')
+    }
+  }
+}
+function drawCourseGuide(ctx,camera,screen,lens,frameTime){
+  const run=me.course,now=state.now+frameTime-state.received
+  const result=me.courseResult
+  if(!run&&!(result?.until>now)){
+    const marker=camera(BeeCourse.start)
+    if(marker[2]<55||me.flower||me.comb)return
+    const [x,y]=screen(marker)
+    if(Math.abs(x)>width/2-61||Math.abs(y)>height/2-25)return
+    const top=Math.max(-height/2+15,y-20-lens*30/marker[2])
+    ctx.save()
+    ctx.fillStyle='#132237ee'
+    ctx.fillRect(x-57,top-12,114,24)
+    ctx.fillStyle='#ffe07f';ctx.textAlign='center';ctx.textBaseline='middle'
+    ctx.font='bold 13px Arial'
+    ctx.fillText('⚑ Lennurada',x,top)
+    ctx.restore()
+    return
+  }
+  const {gates}=BeeCourse
+  const panel=(message,y)=>{
+    const w=Math.min(width-12,Math.max(240,ctx.measureText(message).width+30))
+    ctx.fillStyle='#101e32ed'
+    ctx.fillRect(-w/2,y-15,w,30)
+    ctx.fillStyle='#ffe585'
+    ctx.fillText(message,0,y,w-12)
+  }
+  ctx.save()
+  ctx.font='bold 14px Arial'
+  ctx.textAlign='center'
+  ctx.textBaseline='middle'
+  if(!run){
+    panel('Finiš!  '+courseTime(result.time)+'   ·   Rekord '+courseTime(me.courseBest),-height*.28)
+    ctx.restore()
+    return
+  }
+  const gate=gates[run.index]
+  const distance=Math.round(Math.hypot(...delta3(gate.point,me.body.x)))
+  panel('⚑  '+(run.index+1)+' / '+gates.length+'    ·    '+courseTime(now-run.start)+'    ·    '+distance+' üh',height*.4-35)
+  const v=camera(gate.point)
+  const [x,y]=v[2]>3?screen(v):[v[0],v[1]]
+  const limitX=width*.36,limitY=height*.24
+  if(v[2]<=3||Math.abs(x)>limitX||Math.abs(y)>limitY){
+    const angle=Math.atan2(y,x||.001)
+    const length=Math.min(limitX/Math.abs(Math.cos(angle)),limitY/Math.abs(Math.sin(angle)))
+    ctx.translate(length*Math.cos(angle),length*Math.sin(angle))
+    ctx.rotate(angle)
+    ctx.beginPath()
+    ctx.moveTo(14,0);ctx.lineTo(-9,-10);ctx.lineTo(-4,0);ctx.lineTo(-9,10);ctx.closePath()
+    ctx.strokeStyle='#4b2d10';ctx.lineWidth=4;ctx.stroke()
+    ctx.fillStyle='#ffd647';ctx.fill()
+  }else if(distance>80){
+    const r=Math.max(9,lens*gate.r/v[2]+7)
+    ctx.strokeStyle='#ffdc63';ctx.lineWidth=2
+    ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.stroke()
+  }
+  ctx.restore()
+}
+
 function flightHint(player){
+  if(player.course)return BeeCourse.gates[player.course.index].label
+  if(BeeCourse.near(player))return touchUI?'Lennurada · Alusta lendu':'F · Alusta lennurada'
   const [x,y,z]=player.body.x
   const distance=Math.hypot(x-270,z-425)
   const {radius,turnWidth,ceiling,climbZone}=World.flightArea
@@ -1934,6 +2048,14 @@ function beeChaseCamera(base,now){
   const pitch=Math.max(minPitch,Math.min(1.32,lookPitch+.16))
   const axes=bankBeeCamera(surfaceAxes(me.body,lookYaw,pitch),now)
   const eye=base.map((v,i)=>v-86*axes[2][i]-24*axes[1][i])
+  // Follow the bee below the bridge deck instead of looking through the planks.
+  if(me.course&&base[1]>252){
+    for(const bridge of World.bridges){
+      const distance=Math.hypot(base[0]-bridge.x,base[2]-bridge.z-34)
+      const blend=Math.min(1,Math.max(0,(205-distance)/85))*Math.min(1,(base[1]-252)/14)
+      eye[1]+=blend*Math.max(0,263-eye[1])
+    }
+  }
   return {eye,axes}
 }
 function drawFPV(){
@@ -2056,6 +2178,7 @@ function drawFPV(){
     }
     drawHives(origin,visible,surface)
     drawFlowers(origin,eye,visible,surface,(state.now+frameTime-state.received)/1000)
+    if(me.bee)drawCourse(surface,visible)
     const boardCenter=camera(delta3(World.noticeBoard,origin).map((v,i)=>i===1?v-59:v))
     watchBoard(frameTime,!editing&&eye[2]>World.noticeBoard[2]+6&&boardCenter[2]>near&&
       Math.abs(boardCenter[0])<boardCenter[2]*slopeX&&Math.abs(boardCenter[1])<boardCenter[2]*slopeY)
@@ -2253,7 +2376,8 @@ function drawFPV(){
     }
     ctx.restore()
   }
-  if(me.bee){
+  if(me.bee)drawCourseGuide(ctx,camera,screen,lens,frameTime)
+  if(me.bee&&!me.course){
     fill('#302419ed');rect(-124,height*.4-50,248,30,9)
     fill('#ffdb67')
     text('Nektar '+(me.nectar||0)+' / '+World.nectarCapacity+'     ·     Mesi tarus '+(state.honey||0),0,height*.4-35)
@@ -3137,6 +3261,18 @@ function orchardMap(axes,large=false){
       fill(colors[player.id]);stroke('#091326');strokeWeight(1.6)
       textSize(6);text(playerName(player),u,v-9)
     }
+  }
+  if(me.bee){
+    const [sx,sy]=mapPoint(BeeCourse.start)
+    if(me.course){
+      const rest=BeeCourse.gates.slice(me.course.index)
+      noFill();stroke('#76dfef');strokeWeight(.75);beginShape()
+      vertex(...mapPoint(me.body.x))
+      for(const gate of rest.slice(0,large?rest.length:5))vertex(...mapPoint(gate.point))
+      endShape()
+      stroke('#734514');fill('#ffd442');circle(...mapPoint(rest[0].point),6)
+    }
+    noStroke();fill('#fff6cd');textSize(large?7:12);text(large?'⚑ Lennurada':'⚑',sx,sy)
   }
   const [x,y]=mapPoint(me.body.x)
   translate(x,y)
