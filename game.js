@@ -527,6 +527,7 @@ function connect(){
       el('mode').textContent='LEND'
       el('hint').textContent='Uss haarab kinni oksast, tüvest või õunast'
     }else if(me.falling)el('mode').textContent='KUKUD'
+    updateBeeView()
     if(me.bee){
       el('mode').textContent='MESILANE'
       el('release').hidden=false
@@ -615,6 +616,10 @@ window.addEventListener('keydown',e=>{
     if(!e.repeat)releaseSwing()
     return
   }
+  if(fpv&&me?.bee&&e.code==='KeyV'){
+    if(!e.repeat)toggleBeeView()
+    return
+  }
   if(e.code==='KeyB'&&!e.repeat){el('fpv').click();return}
   if(fpv&&me&&e.code==='KeyE'&&(me.body?.limb===1||riding(me)>=0&&state.ages[riding(me)]!==null)){
     if(!e.repeat)exitFruit()
@@ -667,6 +672,18 @@ function resetView(){
 }
 el('reset').onclick=resetView
 el('reset').title='Eestvaade (R)'
+let chaseBee=false
+const beeViewButton=el('beeView')
+function updateBeeView(){
+  beeViewButton.hidden=!fpv||!me?.bee
+  beeViewButton.textContent=(touchUI?'':'V · ')+(chaseBee?'Silmavaade':'Jälitusvaade')
+}
+function toggleBeeView(){
+  if(!fpv||!me?.bee||me.flower||me.comb)return
+  chaseBee=!chaseBee
+  updateBeeView()
+}
+beeViewButton.onclick=toggleBeeView
 el('view').onclick=()=>{
   mode=(mode+1)%3
   el('view').textContent='Vaade · '+['3D','Röntgen','Kiht'][mode]
@@ -864,8 +881,8 @@ function drawBee(flowers,time,phase,surface,door,visible){
   const ahead=hiveFlight(flowers,time+.04,phase,door)
   beeModel([x,y,z],Math.atan2(ahead[2]-z,ahead[0]-x),time,phase,surface)
 }
-function drawPlayerBee(player,center,time,surface){
-  const [dx,,dz]=surfaceAxes(player.body,player.look?.[0]||0,0,null)[2]
+function drawPlayerBee(player,center,time,surface,heading=player.look?.[0]||0){
+  const [dx,,dz]=surfaceAxes(player.body,heading,0,null)[2]
   const tilt=Math.max(-.5,Math.min(.5,(player.airVelocity?.[1]||0)*.025))
   beeModel(center,Math.atan2(dz,dx),time,player.id,surface,4,tilt,player)
 }
@@ -1762,6 +1779,7 @@ el('fpv').onclick=()=>{
   stopWalking()
   closePaper()
   fpv=!fpv
+  updateBeeView()
   el('stick').hidden=!fpv
   drag=motion=climbBlend=null
   frameRate(fpv?60:25)
@@ -1872,6 +1890,13 @@ function bankBeeCamera(axes,now){
   beeBank+=(target-beeBank)*(1-Math.exp(-elapsed/145))
   return [mixDir(right,down,-beeBank),mixDir(down,right,beeBank),forward]
 }
+function beeChaseCamera(base,now){
+  // Limit only the camera pitch. Flight input still uses the full look angle.
+  const pitch=Math.max(-.36,Math.min(1.32,lookPitch+.16))
+  const axes=bankBeeCamera(surfaceAxes(me.body,lookYaw,pitch),now)
+  const eye=base.map((v,i)=>v-86*axes[2][i]-24*axes[1][i])
+  return {eye,axes}
+}
 function drawFPV(){
   const tree=me.apple<0
   if(!treeMesh.length)makeTree()
@@ -1886,11 +1911,16 @@ function drawFPV(){
   let axes=tree?surfaceAxes():basis()
   const focus=tree?null:selectExit(axes[2])
   const frameTime=performance.now()
-  if(me.bee)axes=bankBeeCamera(axes,frameTime)
+  const chasing=me.bee&&chaseBee
+  if(me.bee&&!chasing)axes=bankBeeCamera(axes,frameTime)
   const base=cameraLocation(frameTime)
   const skin=me.body?.peel
   let eye=tree?add3(skin===undefined&&!me.body.ground?sway(base):base,(motion?.normal||me.body.n).map(v=>v*(me.body.ground?28:skin!==undefined?16:14))):base
-  if(me.bee&&!me.flower&&!me.comb){
+  if(chasing){
+    const view=beeChaseCamera(base,frameTime)
+    axes=view.axes
+    eye=view.eye
+  }else if(me.bee&&!me.flower&&!me.comb){
     const load=(me.nectar||0)/World.nectarCapacity
     const hover=1-Math.min(1,Math.hypot(...(me.airVelocity||[]))/20)
     eye[1]+=hover*(1-.4*load)*Math.sin(frameTime*.0045)
@@ -2112,7 +2142,15 @@ function drawFPV(){
     ctx.fillRect(-width/2,-height/2,width,height)
   }else if(me.body?.ground)drawMeadow(ctx,eye,axes,lens)
   paintSnowTracks(ctx,tracks,width,height)
-  for(const item of queue.sort((a,b)=>b.z-a.z)){
+  // Draw the followed bee last so a branch between camera and bee cannot hide it.
+  queue.sort((a,b)=>b.z-a.z)
+  if(chasing){
+    const first=queue.length
+    drawPlayerBee(me,base,frameTime/1000,surface,lookYaw)
+    const model=queue.splice(first)
+    queue.push(...model.sort((a,b)=>b.z-a.z))
+  }
+  for(const item of queue){
     if(submerged)ctx.globalAlpha=Math.max(.08,1-item.z/300)
     if(item.chessSquare!==undefined&&World.nearChess(me))window.chessTable.capture(item)
     ctx.beginPath()
@@ -2158,7 +2196,7 @@ function drawFPV(){
   stroke('#62ffce');strokeWeight(2);circle(0,0,16);point(0,0)
   noStroke();fill('#091326df');rect(-124,height*.4-17,248,34,10)
   if(me.body?.ground&&!window.chessTable?.playing)orchardMap(axes)
-  if(me.bee){
+  if(me.bee&&!chasing){
     // A heavier load and climbing both require a wider wing stroke.
     const load=(me.nectar||0)/World.nectarCapacity
     const climb=Math.max(0,-(me.airVelocity?.[1]||0)/20)
@@ -2175,6 +2213,8 @@ function drawFPV(){
       ctx.stroke()
     }
     ctx.restore()
+  }
+  if(me.bee){
     fill('#302419ed');rect(-124,height*.4-50,248,30,9)
     fill('#ffdb67')
     text('Nektar '+(me.nectar||0)+' / '+World.nectarCapacity+'     ·     Mesi tarus '+(state.honey||0),0,height*.4-35)

@@ -1068,3 +1068,37 @@ test('other players see a striped bee with moving wings that settle on a flower'
   assert.notDeepEqual(a,b)
   assert.deepEqual(c,d)
 })
+
+test('bee chase view switches by V and touch, keeps the bee framed and preserves steering',t=>{
+  t.after(()=>players.clear())
+  const {context,listeners}=setupControls()
+  const run=code=>vm.runInContext(code,context)
+  run(`
+    me.body={ground:true,x:[190,270,800],n:[0,-1,0],forward:[0,0,-1]}
+    updateBeeView()
+  `)
+  assert.ok(run('beeViewButton.hidden'))
+  run('me.bee=true;updateBeeView()')
+  assert.equal(run('beeViewButton.textContent'),'V · Jälitusvaade')
+  listeners.keydown({code:'KeyV'})
+  listeners.keydown({code:'KeyV',repeat:true})
+  assert.ok(run('chaseBee'))
+  assert.equal(run('beeViewButton.textContent'),'V · Silmavaade')
+  run('lookYaw=1.2')
+  for(const pitch of [-Math.PI/2,0,Math.PI/2]){
+    const [eyeY,x,y,z,unchanged]=run(`(()=>{
+      lookPitch=${pitch}
+      const aim=surfaceAxes()[2]
+      const {eye,axes}=beeChaseCamera(me.body.x,1000)
+      const relative=delta3(me.body.x,eye)
+      return [eye[1],...axes.map(a=>dot3(relative,a)),dot3(aim,surfaceAxes()[2])]
+    })()`)
+    assert.ok(eyeY<290)
+    assert.ok(Math.abs(x)<.001&&Math.abs(y-24)<.001&&Math.abs(z-86)<.001)
+    assert.ok(Math.abs(unchanged-1)<.001)
+  }
+  run('beeViewButton.onclick()')
+  assert.ok(!run('chaseBee'))
+  run('fpv=false;updateBeeView()')
+  assert.ok(run('beeViewButton.hidden'))
+})
