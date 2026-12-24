@@ -3121,7 +3121,7 @@ function drawBridges(origin,surface,visible,eye){
     }
     for(const side of [-1,1])for(let i=-4;i<=4;i++){
       const u=side*(W-1),v=i*34
-      const base=p(u,v)[1],bottom=i!==0&&i%2===0?y+1:base+4
+      const base=p(u,v)[1],bottom=i%2===0?y+1:base+4
       const ring=h=>[[-2,-2],[2,-2],[2,2],[-2,2]].map(([a,b])=>[x+u+a,h,z+v+b])
       const low=ring(bottom),high=ring(base-22)
       for(let j=0;j<4;j++){
