@@ -322,7 +322,15 @@ function connect(){
     const oldSkin=me?.body?.peel
     const previous=me?.apple
     for(const player of state.players)if(player.exposed)joinGroundTail(player)
+    const cargo=me?.nectar
     me=state.players.find(p=>p.id===id)
+    if(cargo&&me.bee&&!me.nectar){
+      const notice=el('duel')
+      notice.textContent='Nektarist sai mesi! +'+cargo+' · Tarus kokku '+state.honey
+      notice.hidden=false
+      clearTimeout(notice.timer)
+      notice.timer=setTimeout(()=>notice.hidden=true,2300)
+    }
     if(previous===undefined&&me.body?.ground&&!fpv)el('fpv').click()
     window.rallyUI?.sync()
     window.chessTable?.sync()
@@ -440,8 +448,9 @@ function connect(){
       el('mode').textContent='MESILANE'
       el('release').hidden=false
       el('release').textContent=(touchUI?'':'Tühik · ')+'Maandu'
-      el('hint').textContent='Vaata üles või alla ja liigu edasi · Maandu vabal murul'
-    }else if(fpv&&World.atHive(me))el('hint').textContent='Keeruta end kolm korda ühes suunas, et saada mesilaseks'
+      el('hint').textContent=me.nectar>=World.nectarCapacity?'Koorem täis · Lenda kaardil märgitud taru lennuava juurde':
+        weather.thaw<=.35?'Õied avanevad lume sulades':'Lenda madalalt üle heledate õiesüdamike · Vii nektar lamavtarusse'
+    }else if(fpv&&World.atHive(me))el('hint').textContent='Tarus on '+(state.honey||0)+' ühikut mett · Mesilaseks saamiseks tee kolm täispööret'
   }
   ws.onclose=e=>{
     window.rallyUI?.close()
@@ -724,19 +733,7 @@ function hiveFlight(flowers,time,phase,door){
   return add3(pos,[(t<18?24:-24)*arc,-18*arc,65*arc])
 }
 function meadowBeds(){
-  const hash=n=>{const x=Math.sin(87.71*n+2.3)*43758.54;return x-Math.floor(x)}
-  const [hx,,hz]=hiveTop(longHive,[0,0,0])
-  for(let i=0;i<620;i++){
-    const x=270+(hash(i*7)-.5)*2100,z=425+(hash(i*7+1)-.5)*2100
-    if(Math.hypot(x-270,z-425)>1030)continue
-    if(grove.some(([a,,b])=>Math.hypot(x-a,z-b)<85))continue
-    if([World.rallyIsland,World.noticeBoard,World.chessBoard].some(([a,,b])=>Math.hypot(x-a,z-b)<170))continue
-    const channel=World.channelAt(x)
-    if(channel&&Math.abs(z-channel.center)<channel.width+48)continue
-    if(Math.abs(x-hx)<90&&Math.abs(z-hz)<70)continue
-    flowerBeds.push({x,z,birth:.26+.46*hash(i*7+2),phase:hash(i*7+3)*6.28,
-      color:['#fff9df','#ffbb42','#ff79a7','#b59aff','#f95452'][i%5]})
-  }
+  flowerBeds.push(...World.meadow())
   for(const hive of hives){
     const [x,,z]=add3(grove[hive.tree],hive.anchor)
     const distance=bed=>Math.hypot(bed.x-x,bed.z-z)
@@ -794,6 +791,7 @@ function drawFlowers(origin,eye,visible,paintFace,time){
   if(weather.thaw<=.26)return
   if(!flowerBeds.length)meadowBeds()
   const clamp=t=>Math.max(0,Math.min(1,t))
+  const empty=new Set(state?.pickedBeds)
   for(const bed of flowerBeds){
     const x=bed.x-origin[0],z=bed.z-origin[2],y=290-origin[1]
     if(weather.thaw<=bed.birth)continue
@@ -805,7 +803,7 @@ function drawFlowers(origin,eye,visible,paintFace,time){
     for(let i=0;i<4;i++){
       const a=bed.phase+i*2.4
       const u=x+i*7*Math.cos(a),v=z+i*7*Math.sin(a)
-      const growth=clamp((weather.thaw-bed.birth-i*.018)/.20)
+      const growth=World.flowerGrowth(bed,i)
       if(!growth)continue
       const h=(16+5*Math.sin(a))*growth
       const tip=u+growth*1.6*Math.sin(time*1.5+a),top=y-h
@@ -829,7 +827,7 @@ function drawFlowers(origin,eye,visible,paintFace,time){
         const t=a+j*Math.PI*2/5
         surface([center,petal(t-.56,3,1),petal(t,5,1.4),petal(t+.56,3,1)],bed.color)
       }
-      surface(Array.from({length:6},(_,j)=>petal(j*Math.PI/3,1.9,1.8)),'#ff912e')
+      surface(Array.from({length:6},(_,j)=>petal(j*Math.PI/3,1.9,1.8)),empty.has(bed.id)?'#895733':me?.bee?'#fff589':'#ff912e')
       if(flowers)flowers.push({point:petal(0,0,1.8),bloom})
     }
     if(flowers?.length){
@@ -2024,8 +2022,11 @@ function drawFPV(){
       ctx.stroke()
     }
     ctx.restore()
+    fill('#302419ed');rect(-124,height*.4-50,248,30,9)
+    fill('#ffdb67')
+    text('Nektar '+(me.nectar||0)+' / '+World.nectarCapacity+'     ·     Mesi tarus '+(state.honey||0),0,height*.4-35)
   }
-  const beeHint=me.bee?'Mesilane · kõrgus '+Math.round(290-me.body.x[1]):
+  const beeHint=me.bee?(me.nectar>=World.nectarCapacity?'Vii nektar tarusse':'Mesilane · kõrgus '+Math.round(290-me.body.x[1])):
     World.atHive(me)?'Keeruta · '+Math.floor(Math.abs(me.spin||0)*180/Math.PI)+'° / 1080°':null
   fill('#ffffff');text(beeHint||(skin!==undefined?(targetBlock?(touchUI?'Hammusta':'Tühik · hammusta'):'Sihi õuna · R'):me.flight?'Lend':state.hedgehogs?.some(h=>h.target===id)?'Siil jälitab sind!':me.falling?'Kukud…':me.hanging?swingGuide():tree?(me.body.ground?(me.body.bridge?'Sild':onIce()?'Jääl':belowIce()?'Jääauk on idas':inRiver()?(me.body.diving?'↑ Pinnale':'↓ Sukeldu'):World.nearRally(me)?'Õunaralli · F':World.nearChess(me)?window.chessTable.hint():boardFace&&canWrite(boardFace.side)?'Klõpsa tahvlil':'Maapind'):me.body.limb<=3?'Tüvi':'Oks'):'↑  '+focus.label),0,height*.4)
 }
@@ -2883,6 +2884,12 @@ function orchardMap(axes,large=false){
   noStroke();fill('#286649');circle(cx,cy,19)
   fill('#fff0bc');textSize(14);text('♞',cx,cy)
   if(large){textSize(7);text('Male',cx,cy+14)}
+  const [hx,hy]=mapPoint(World.hiveBase)
+  stroke('#57350e');strokeWeight(1);fill('#ffbe36')
+  rect(hx-6,hy-4,12,8,2)
+  noStroke();fill('#356a66');rect(hx-7,hy-5,14,3)
+  fill('#432711');rect(hx-2,hy+1,4,2)
+  if(large){textSize(7);fill('#ffdf86');text('Taru · mesi '+(state.honey||0),hx,hy-10)}
   const [x,y]=mapPoint(me.body.x)
   translate(x,y)
   rotate(atan2(axes[2][2],axes[2][0]))

@@ -54,6 +54,7 @@ function appleAt(p,node){
 const swings=new WeakMap()
 function leave(p,fall=false){
   delete p.bee
+  delete p.nectar
   delete p.spin
   swings.delete(p)
   delete p.exposed
@@ -602,7 +603,32 @@ function caveCommand(p,action){
   }
   if(tile==='E')caveRuns.delete(p)
 }
-const {atHive,hiveBase}=require('./world')
+const {atHive,hiveBase,meadow,flowerGrowth,nectarCapacity}=require('./world')
+const beds=meadow(),pickedBeds=new Map()
+let honey=0
+function forage(p,now){
+  const [x,y,z]=p.body.x
+  const [hx,hy,hz]=hiveBase
+  if(p.nectar&&z>=hz&&Math.hypot(x-hx,y-(hy-20),z-(hz+28))<=55){
+    honey+=p.nectar
+    delete p.nectar
+    return
+  }
+  if(y<240||p.nectar>=nectarCapacity)return
+  for(const bed of beds){
+    if(pickedBeds.has(bed.id)||Math.abs(x-bed.x)>43||Math.abs(z-bed.z)>43)continue
+    for(let i=0;i<4;i++){
+      const growth=flowerGrowth(bed,i)
+      if(growth<=.45)break
+      const angle=bed.phase+i*2.4
+      const top=290-(16+5*Math.sin(angle))*growth
+      if(Math.hypot(x-bed.x-i*7*Math.cos(angle),y-top,z-bed.z-i*7*Math.sin(angle))>22)continue
+      pickedBeds.set(bed.id,now+20000)
+      p.nectar=(p.nectar||0)+1
+      return
+    }
+  }
+}
 function turnAtHive(p,yaw){
   if(!atHive(p)||!p.look){delete p.spin;return}
   const delta=yaw-p.look[0]
@@ -632,6 +658,7 @@ function landBee(p){
   if(riverAt(x,z)||grove.some(([a,,b])=>Math.hypot(x-a,z-b)<60)||
     [hiveBase,noticeBoard,chessBoard,rallyIsland].some(([a,,b])=>Math.abs(x-a)<65&&Math.abs(z-b)<45))return
   delete p.bee
+  delete p.nectar
   delete p.tailSpace
   p.body.x=[x,290,z]
   p.walk=0
@@ -1078,12 +1105,14 @@ function growApples(now){
   }
 }
 function tick(){
+  const forageTime=Date.now()
+  for(const [id,ready] of pickedBeds)if(ready<=forageTime)pickedBeds.delete(id)
   const tracks=[]
   updateFalls(Date.now())
   growApples(Date.now())
   for(const p of players.values()){
     if(inFlight(p.body?.peel??p.apple))continue
-    if(p.bee){beeStep(p);continue}
+    if(p.bee){beeStep(p);forage(p,forageTime);continue}
     if(p.flight){fly(p);continue}
     if(p.falling){drop(p);continue}
     if(p.body&&p.apple<0){
@@ -1164,11 +1193,12 @@ function tick(){
     return {deadline:a.fallAt,seconds:Math.ceil(left/1000),progress:left*fallRate(a.eaten)/fallDelay}
   })
   const releaseOffsets=apples.slice(0,slots).map(a=>a.releaseOffset)
-  const msg=JSON.stringify({now,thaw:weather.thaw,tracks,tableCars:tableFeed.read(players,now),rally:rally.tick(players,now),chess:chess.tick(players,now),releaseOffsets,timers,growth,hedgehogs,chunks,scraps:[...scraps.values()],players:snapshots,ages:apples.map(a=>a.detached?(Date.now()-a.detached)/1000:null),gone:apples.map(a=>[...a.gone])})
+  const msg=JSON.stringify({now,honey,pickedBeds:[...pickedBeds.keys()],thaw:weather.thaw,tracks,tableCars:tableFeed.read(players,now),rally:rally.tick(players,now),chess:chess.tick(players,now),releaseOffsets,timers,growth,hedgehogs,chunks,scraps:[...scraps.values()],players:snapshots,ages:apples.map(a=>a.detached?(Date.now()-a.detached)/1000:null),gone:apples.map(a=>[...a.gone])})
   for(const ws of wss.clients)if(ws.readyState===1&&ws.bufferedAmount<65536)ws.send(msg)
 }
 function saveWorld(){
   return {
+    honey,
     apples:apples.map(a=>({...a,gone:[...a.gone]})),
     hedgehogs,scraps:[...scraps.values()].map(piece=>({...piece,links:falls.get(piece)?.floor||piece.links}))
   }
@@ -1176,6 +1206,7 @@ function saveWorld(){
 function restoreWorld(world){
   if(!world)return
   if(world.apples.length!==apples.length||world.hedgehogs.length!==hedgehogs.length)throw Error('Salvestatud maailm ei ühildu')
+  honey=world.honey??0
   world.apples.forEach((a,i)=>{apples[i]={...a,gone:new Set(a.gone)}})
   world.hedgehogs.forEach((h,i)=>Object.assign(hedgehogs[i],h,{target:null}))
   for(const piece of world.scraps){
@@ -1215,4 +1246,4 @@ if(require.main===module)start().catch(error=>{
   console.error('Mänguserveri käivitamine ebaõnnestus',error.message)
   process.exitCode=1
 })
-module.exports={command,tick,recentTracks,players,leave,land,apples,scraps,dropLinks,updateFalls,hedgehogs,hunt,growApples}
+module.exports={saveWorld,restoreWorld,command,tick,recentTracks,players,leave,land,apples,scraps,dropLinks,updateFalls,hedgehogs,hunt,growApples}

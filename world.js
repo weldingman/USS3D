@@ -7,6 +7,27 @@ const World=(()=>{
   }
   const grove=[[0,0,0],[0,0,850],[810,0,415]]
   const hiveBase=[190,290,730]
+  const nectarCapacity=5
+  function flowerGrowth(bed,i){
+    return Math.max(0,Math.min(1,(weather.thaw-bed.birth-i*.018)/.20))
+  }
+  function meadow(){
+    const flowerBeds=[]
+    const hash=n=>{const x=Math.sin(87.71*n+2.3)*43758.54;return x-Math.floor(x)}
+    const [hx,,hz]=hiveBase
+    for(let i=0;i<620;i++){
+      const x=270+(hash(i*7)-.5)*2100,z=425+(hash(i*7+1)-.5)*2100
+      if(Math.hypot(x-270,z-425)>1030)continue
+      if(grove.some(([a,,b])=>Math.hypot(x-a,z-b)<85))continue
+      if([rallyIsland,noticeBoard,chessBoard].some(([a,,b])=>Math.hypot(x-a,z-b)<170))continue
+      const channel=channelAt(x)
+      if(channel&&Math.abs(z-channel.center)<channel.width+48)continue
+      if(Math.abs(x-hx)<90&&Math.abs(z-hz)<70)continue
+      flowerBeds.push({id:i,x,z,birth:.26+.46*hash(i*7+2),phase:hash(i*7+3)*6.28,
+        color:['#fff9df','#ffbb42','#ff79a7','#b59aff','#f95452'][i%5]})
+    }
+    return flowerBeds
+  }
   function atHive(p){
     if(!p?.body?.ground||p.apple>=0||p.flight||p.falling||p.bee)return false
     const [x,y,z]=p.body.x
@@ -348,6 +369,6 @@ const joints=nodes.map(([x,y,z],i)=>{
     if(tile==='*')run.gems.add(x+','+z)
     return tile
   }
-  return {hiveBase,atHive,chamber,falls,atCaveDoor,caveLevel,newCave,moveCave,setThaw,iceEdge,channelAt,weather,bridges,bridgeWidth,bridgeLength,bridgeHeight,bridgeAt,bankLimits,riverAt,riverSections,bottomLayer,fruitRock,launchPoint,flightStep,grove,rallyIsland,nearRally,chessBoard,nearChess,nearBoard,hedge,noticeBoard,anchors,core,groundY,flightTime,landingTime,fruitCenter,onPeel,pickBlock,joints,radii,attach,crawl,bark,nodes,ends,points,cells,key,shape,dirs,route}
+  return {meadow,flowerGrowth,nectarCapacity,hiveBase,atHive,chamber,falls,atCaveDoor,caveLevel,newCave,moveCave,setThaw,iceEdge,channelAt,weather,bridges,bridgeWidth,bridgeLength,bridgeHeight,bridgeAt,bankLimits,riverAt,riverSections,bottomLayer,fruitRock,launchPoint,flightStep,grove,rallyIsland,nearRally,chessBoard,nearChess,nearBoard,hedge,noticeBoard,anchors,core,groundY,flightTime,landingTime,fruitCenter,onPeel,pickBlock,joints,radii,attach,crawl,bark,nodes,ends,points,cells,key,shape,dirs,route}
 })()
 if(typeof module!=='undefined')module.exports=World
