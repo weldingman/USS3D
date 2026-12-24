@@ -1146,3 +1146,20 @@ test('in flight the bee rolls into both turns more than the horizon and levels o
   assert.ok(left<0&&left>=-.55)
   assert.ok(Math.abs(level)<.001)
 })
+
+test('low bee camera prediction and the chase camera stay above the grass',t=>{
+  t.after(()=>players.clear())
+  const {context}=setupControls()
+  const [baseY,eyeY]=vm.runInContext(`(()=>{
+    me.bee=true
+    me.body={ground:true,x:[0,281,0],n:[0,-1,0],forward:[0,0,-1]}
+    me.walk=1000
+    held='KeyW'
+    motion={from:[0,260,0],to:me.body.x,start:0,duration:90}
+    lookPitch=-Math.PI/2
+    const base=cameraLocation(135)
+    return [base[1],beeChaseCamera(base,135).eye[1]]
+  })()`,context)
+  assert.equal(baseY,281)
+  assert.ok(eyeY<285)
+})

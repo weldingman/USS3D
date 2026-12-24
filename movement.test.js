@@ -1161,9 +1161,9 @@ test('nectar slows acceleration and climbing, increases coasting and preserves h
   tick()
   assert.ok(full.airVelocity[0]>0&&full.airVelocity[2]<0)
   drive(1.57,45)
-  assert.ok(bees.every(p=>p.body.x[1]===270&&p.airVelocity[1]===0))
+  assert.ok(bees.every(p=>p.body.x[1]===281&&p.airVelocity[1]===0))
   drive(-1.57,1)
-  assert.ok(bees.every(p=>p.body.x[1]<270))
+  assert.ok(bees.every(p=>p.body.x[1]<281))
 })
 
 test('bees cross the walking boundary and bank continuously along the flight perimeter',t=>{
@@ -1211,4 +1211,33 @@ test('climbing slows near the raised ceiling and descent remains possible',t=>{
   command(p,'m1000,0')
   tick()
   assert.ok(p.body.x[1]>top)
+})
+
+test('a loaded bee can skim the grass, hover and climb again without landing',t=>{
+  t.after(()=>players.clear())
+  const {flightArea,nectarCapacity}=require('./world')
+  const p={node:0,id:0}
+  leave(p)
+  players.set(0,p)
+  Object.assign(p,{bee:true,nectar:nectarCapacity,body:{ground:true,x:[420,245,600],forward:[0,0,1],n:[0,-1,0]}})
+  command(p,'look:0,0.65')
+  for(let i=0;i<15;i++){
+    command(p,'m1000,0')
+    tick()
+    assert.ok(p.body.x[1]<=flightArea.floor)
+  }
+  assert.equal(p.body.x[1],flightArea.floor)
+  assert.ok(290-p.body.x[1]<10)
+  const start=p.body.x[2]
+  for(let i=0;i<5;i++){command(p,'m1000,0');tick()}
+  assert.ok(p.body.x[2]>start+50)
+  command(p,'stop')
+  for(let i=0;i<20;i++)tick()
+  assert.equal(p.body.x[1],flightArea.floor)
+  assert.ok(p.bee)
+  assert.equal(p.nectar,nectarCapacity)
+  command(p,'look:0,-1')
+  command(p,'m1000,0')
+  tick()
+  assert.ok(p.body.x[1]<flightArea.floor)
 })

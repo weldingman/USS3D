@@ -1747,7 +1747,9 @@ function cameraLocation(now){
   // Bridge small gaps in the 90 ms ground snapshots, bounded to 45 ms.
   const limit=me.body?.ground&&held&&me.walk?1.5:1
   const fraction=Math.min(limit,(now-motion.start)/motion.duration)
-  return mix3(motion.from,motion.to,fraction)
+  const position=mix3(motion.from,motion.to,fraction)
+  if(me.bee)position[1]=Math.min(World.flightArea.floor,position[1])
+  return position
 }
 // Interpolate offsets from the head so camera prediction moves the whole worm.
 function tailOffsetsAt(pose,now){
@@ -1927,7 +1929,9 @@ function flightHint(player){
 }
 function beeChaseCamera(base,now){
   // Limit only the camera pitch. Flight input still uses the full look angle.
-  const pitch=Math.max(-.36,Math.min(1.32,lookPitch+.16))
+  // Raise the trailing camera near the grass, even when looking straight up.
+  const minPitch=Math.max(-.36,-.28-(World.flightArea.floor-base[1])*.01)
+  const pitch=Math.max(minPitch,Math.min(1.32,lookPitch+.16))
   const axes=bankBeeCamera(surfaceAxes(me.body,lookYaw,pitch),now)
   const eye=base.map((v,i)=>v-86*axes[2][i]-24*axes[1][i])
   return {eye,axes}
@@ -1958,7 +1962,7 @@ function drawFPV(){
   }else if(me.bee&&!me.flower&&!me.comb){
     const load=(me.nectar||0)/World.nectarCapacity
     const hover=1-Math.min(1,Math.hypot(...(me.airVelocity||[]))/20)
-    eye[1]+=hover*(1-.4*load)*Math.sin(frameTime*.0045)
+    eye[1]=base[1]-2+hover*(1-.4*load)*Math.sin(frameTime*.0045)
   }
   if(!tree){
     // Leave room for the crown of the head below the first-person camera.

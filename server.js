@@ -744,7 +744,10 @@ function beeStep(p,now){
   }
   const dx=x-270+velocity[0],dz=z-425+velocity[2]
   const scale=Math.min(1,flightArea.radius/Math.hypot(dx,dz))
-  const next=[270+dx*scale,Math.max(flightArea.ceiling,Math.min(270,y+velocity[1])),425+dz*scale]
+  // Ease the descent over the last few wing lengths without braking forward flight.
+  const clearance=flightArea.floor-y
+  const descent=Math.min(velocity[1],Math.max(1,clearance*.48))
+  const next=[270+dx*scale,Math.max(flightArea.ceiling,Math.min(flightArea.floor,y+descent)),425+dz*scale]
   // Discard blocked momentum at the ceiling, ground and orchard edge.
   p.airVelocity=next.map((value,i)=>value-p.body.x[i])
   p.body.x=next
