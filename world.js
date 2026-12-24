@@ -8,7 +8,7 @@ const World=(()=>{
   const grove=[[0,0,0],[0,0,850],[810,0,415]]
   const hiveBase=[190,290,730]
   const nectarCapacity=5
-  const flightArea={radius:1450,turnWidth:260,ceiling:-640,climbZone:150,floor:284}
+  const flightArea={radius:1450,turnWidth:260,ceiling:-640,climbZone:150,floor:289}
   const orchardRadius=1050
   function honeyMeter(game,now){
     const progress=Math.max(0,now-game.start)/(1800-game.hits*150)

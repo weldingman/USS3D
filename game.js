@@ -1005,7 +1005,9 @@ function drawPlayerBee(player,center,time,surface,heading=player.look?.[0]||0){
   const tilt=Math.max(-.87,Math.min(.87,(player.airVelocity?.[1]||0)*.045))
   const slip=dot3(player.airVelocity||[0,0,0],[-dz,0,dx])
   const roll=player===me?beeRoll:Math.max(-.8,Math.min(.8,-slip*.058))
-  beeModel(center,Math.atan2(dz,dx),time,player.id,surface,4,loop?-angle:tilt,player,loop?0:roll+angle)
+  // Near the grass the flight point represents clearance below the bee's belly.
+  const lift=7*Math.max(0,Math.min(1,((player.body.x?.[1]??center[1])-269)/20))
+  beeModel(add3(center,[0,-lift,0]),Math.atan2(dz,dx),time,player.id,surface,4,loop?-angle:tilt,player,loop?0:roll+angle)
 }
 function beeModel([x,y,z],yaw,time,phase,surface,size=1,tilt=0,player,roll=0){
   const c=Math.cos(yaw),s=Math.sin(yaw)
@@ -2178,7 +2180,7 @@ function beeChaseCamera(base,now){
   const skim=t*t*(3-2*t)
   const minPitch=Math.max(-1.1,-.28-(World.flightArea.floor-base[1])*.01)
   let pitch=Math.max(minPitch,Math.min(1.48,lookPitch+.16))
-  pitch+=(Math.max(-.12,Math.min(.11,lookPitch+.035))-pitch)*skim
+  pitch+=(Math.max(-.06,Math.min(.11,lookPitch+.035))-pitch)*skim
   const approach=World.bridges.reduce((weight,b)=>{
     const distance=Math.hypot(base[0]-b.x,base[2]-b.z)
     return Math.max(weight,Math.min(1,Math.max(0,(220-distance)/80)))

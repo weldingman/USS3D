@@ -1170,7 +1170,7 @@ test('low bee camera prediction and the chase camera stay above the grass',t=>{
   const {context}=setupControls()
   const [baseY,eyeY]=vm.runInContext(`(()=>{
     me.bee=true
-    me.body={ground:true,x:[0,284,0],n:[0,-1,0],forward:[0,0,-1]}
+    me.body={ground:true,x:[0,289,0],n:[0,-1,0],forward:[0,0,-1]}
     me.walk=1000
     held='KeyW'
     motion={from:[0,260,0],to:me.body.x,start:0,duration:90}
@@ -1178,7 +1178,7 @@ test('low bee camera prediction and the chase camera stay above the grass',t=>{
     const base=cameraLocation(135)
     return [base[1],beeChaseCamera(base,135).eye[1]]
   })()`,context)
-  assert.equal(baseY,284)
+  assert.equal(baseY,289)
   assert.ok(eyeY<285)
 })
 
@@ -1340,7 +1340,7 @@ test('chase camera settles close to the grass even during a steep descent',t=>{
   const {context}=setupControls()
   const heights=vm.runInContext(`(()=>{
     me.bee=true
-    me.body={ground:true,x:[420,284,600],n:[0,-1,0],forward:[0,0,-1]}
+    me.body={ground:true,x:[420,289,600],n:[0,-1,0],forward:[0,0,-1]}
     return [-Math.PI/2,0,Math.PI/2].map(pitch=>{
       lookPitch=pitch
       return 290-beeChaseCamera(me.body.x,1000).eye[1]
