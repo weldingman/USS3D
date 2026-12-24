@@ -27,7 +27,7 @@ function snapshot(p){
     }
     saved.nectar=p.nectar
     if(p.look)saved.look=p.look.slice()
-    if(p.course)saved.course={index:p.course.index,start:p.course.start}
+    if(p.course)saved.course={...p.course}
   }
   if(stable&&!p.trailing&&p.tailSpace==='orchard'&&!p.path.length){
     saved.links=p.links

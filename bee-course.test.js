@@ -52,6 +52,9 @@ test('normal movement commands complete every gate with empty and full cargo',t=
   let now=Date.now()
   t.mock.method(Date,'now',()=>now)
   t.after(()=>players.clear())
+  let flight
+  course.onFinish=row=>{flight=row}
+  t.after(()=>delete course.onFinish)
   for(const nectar of [0,nectarCapacity]){
     const p=pilot(nectar)
     players.set(0,p)
@@ -70,6 +73,9 @@ test('normal movement commands complete every gate with empty and full cargo',t=
     }
     assert.equal(completed,course.gates.length)
     assert.equal(p.courseResult.time,now-start)
+    assert.equal(flight.time,now-start)
+    assert.equal(flight.frames.at(-1)[0],flight.time)
+    assert.deepEqual(flight.frames[0],[0,...course.start])
     assert.equal(p.courseBest,p.courseResult.time)
     assert.equal(p.nectar,nectar)
     assert.ok(p.bee&&!p.course)
@@ -135,4 +141,14 @@ test('both underpasses work from the approach ring during short outages and reje
       assert.equal(p.body.x,position)
     }
   }
+})
+
+test('three fastest flights survive and replay at their recorded pace',()=>{
+  let rows=[]
+  for(const time of [800,500,700,400,900]){
+    rows=course.rank(rows,{time,frames:[[0,0,0,0],[100,10,0,0],[time,10,30,0]]})
+  }
+  assert.deepEqual(rows.map(row=>row.time),[400,500,700])
+  assert.deepEqual(course.pose(rows[0],250).point,[10,15,0])
+  assert.deepEqual(course.pose(rows[0],450).point,[5,0,0])
 })

@@ -381,10 +381,15 @@ function resumeFlight(stamp){
   const skip=flightGap?Math.max(0,Math.round((stamp-flightGap.stamp)/BeeFlight.tickMs)):0
   send('resumeFlight:'+JSON.stringify(flightGap?.samples.slice(skip)||[]))
 }
+let flights=[]
 function connect(){
   ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host)
   ws.onmessage=e=>{
     const data=JSON.parse(e.data)
+    if(data.flights){
+      flights=data.flights
+      if(!('id' in data))return
+    }
     if(data.boardInk){
       for(const [side,bits] of Object.entries(data.boardInk))decodeInk(side,bits)
       if(!('id' in data))return
@@ -1289,6 +1294,8 @@ function orchard(){
   const ctx=drawingContext,queue=[]
   const project=([x,y,z])=>rotatePoint(x,y,z,treeYaw,treePitch,1)
   const screen=joints.map(p=>project(sway(p)))
+  drawGhosts(grove[me.tree],p=>Math.hypot(...p)<565,
+    (poly,paint)=>face(poly.map(project),paint),state.now+performance.now()-state.received)
   const beeTags=[]
   for(const player of state.players){
     if(!player.bee)continue
@@ -2076,6 +2083,19 @@ function bankBeeCamera(axes,now){
   beeBank+=(beeRoll*.36-beeBank)*(1-Math.exp(-elapsed/95))
   return [mixDir(right,down,-beeBank),mixDir(down,right,beeBank),forward]
 }
+const medals=['#ffda67','#c7e6ff','#ffa578']
+function drawGhosts(origin,visible,surface,now){
+  if(state.players.some(p=>p.course))return
+  flights.forEach((flight,i)=>{
+    const {point,yaw,tilt}=BeeCourse.pose(flight,now)
+    const center=delta3(point,origin)
+    if(!visible(center,26))return
+    beeModel(center,yaw,now/1000,i,(poly,color)=>{
+      const tint=color==='#ffbf19'?medals[i]:color==='#342520'?'#415777':color
+      surface(poly,tint+'80')
+    },4,tilt,{})
+  })
+}
 function courseTime(ms){
   const tenths=Math.floor(Math.max(0,ms)/100)
   return Math.floor(tenths/600)+':'+String(Math.floor(tenths/10)%60).padStart(2,'0')+'.'+tenths%10
@@ -2110,6 +2130,27 @@ function drawCourseGuide(ctx,camera,screen,lens,frameTime){
   const run=me.course,now=state.now+frameTime-state.received
   const result=me.courseResult
   if(!run&&!(result?.until>now)){
+    if(BeeCourse.near(me)&&!me.flower&&!me.comb){
+      const x=-width/2+12,y=-height/2+Math.min(110,height*.22)
+      ctx.save()
+      ctx.fillStyle='#102236ed'
+      ctx.fillRect(x,y,218,98)
+      ctx.font='bold 13px Arial'
+      ctx.textBaseline='middle'
+      ctx.textAlign='left'
+      ctx.fillStyle='#fff4cd'
+      ctx.fillText('⚑  LENNURADA   ·   TOP 3',x+12,y+16)
+      medals.forEach((color,i)=>{
+        const row=flights[i],line=y+39+i*22
+        ctx.fillStyle=color
+        ctx.textAlign='left'
+        ctx.fillText((i+1)+'.  '+(row?.name||'—'),x+12,line,122)
+        ctx.textAlign='right'
+        if(row)ctx.fillText(courseTime(row.time),x+206,line,66)
+      })
+      ctx.restore()
+      return
+    }
     const marker=camera(BeeCourse.start)
     if(marker[2]<55||me.flower||me.comb)return
     const [x,y]=screen(marker)
@@ -2342,6 +2383,7 @@ function drawFPV(){
     }
     drawHives(origin,visible,surface)
     drawFlowers(origin,eye,visible,surface,(state.now+frameTime-state.received)/1000)
+    drawGhosts(origin,visible,surface,state.now+frameTime-state.received)
     if(me.bee)drawCourse(surface,visible)
     const boardCenter=camera(delta3(World.noticeBoard,origin).map((v,i)=>i===1?v-59:v))
     watchBoard(frameTime,!editing&&eye[2]>World.noticeBoard[2]+6&&boardCenter[2]>near&&

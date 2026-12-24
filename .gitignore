@@ -6,3 +6,5 @@ messages.json.ink*
 .worms/
 .chess.json
 .chess.json.tmp
+.flights.json
+.flights.json.tmp

@@ -17,6 +17,21 @@ const remote=require.main===module?require('./persistence')(__dirname):null
 const worms=storage(__dirname+'/.worms',remote?.changed)
 
 const beeCourse=require('./bee-course')
+const flightsFile=__dirname+'/.flights.json'
+let flights=[]
+function finishFlight(flight){
+  const next=beeCourse.rank(flights,flight)
+  if(!next.includes(flight))return
+  flights=next
+  try{
+    fs.writeFileSync(flightsFile+'.tmp',JSON.stringify(flights))
+    fs.renameSync(flightsFile+'.tmp',flightsFile)
+    remote?.changed(flightsFile)
+    remote?.flush().catch(()=>console.error('Lendude varundamine ebaõnnestus, proovin uuesti'))
+  }catch(error){console.error('Lendude salvestamine ebaõnnestus',error.code)}
+  const msg=JSON.stringify({flights})
+  for(const client of wss.clients)if(client.readyState===1)client.send(msg)
+}
 const beeFlight=require('./bee-flight')
 const resuming=new WeakMap()
 const routes = new Map([['/bee-flight.js','bee-flight.js'],['/bee-course.js','bee-course.js'],['/rally.js','rally.js'],['/rally-ui.js','rally-ui.js'],['/chess-ui.js','chess-ui.js'],['/world.js','world.js'],['/','index.html'],['/game.js','game.js'],['/p5.js','node_modules/p5/lib/p5.min.js']])
@@ -913,7 +928,7 @@ wss.on('connection',(ws,req)=>{
   const resume=p.bee&&p.beeTime&&Date.now()-p.beeTime<=beeFlight.windowMs+2000?p.beeTime:0
   if(resume)resuming.set(p,Date.now()+900)
   else if(p.bee)delete p.airVelocity
-  ws.send(JSON.stringify({id,resume,snowTracks:recentTracks(Date.now()),boardToken,boardPosts,boardInk}))
+  ws.send(JSON.stringify({id,resume,flights,snowTracks:recentTracks(Date.now()),boardToken,boardPosts,boardInk}))
   ws.on('message',data=>{
     if(players.get(id)!==p)return
     const input=data.toString()
@@ -1273,6 +1288,7 @@ function tick(){
   const snapshots=[...players.values()].map(player=>{
     const {tailSpace,tailHead,links,...p}=player
     // A bee has no visible worm tail. Avoid shipping every hidden link each tick.
+    if(p.course)p.course={index:p.course.index,start:p.course.start}
     if(p.bee)return {...p,resuming:resuming.has(player),trail:[],links:[]}
     if(p.hanging)p.launchVelocity=swings.get(player)?.velocity||[0,0,0]
     return {...p,trail:links.slice(0,5),links:links.map(v=>v.map(x=>Math.round(x*100)/100))}
@@ -1314,6 +1330,8 @@ async function start(){
   if(remote)restoreWorld(await remote.restore())
   else if(process.env.RENDER)console.warn('Upstash puudub. Renderi kohalikud salvestused võivad kaduda.')
   if(fs.existsSync(chessFile))chess.restore(JSON.parse(fs.readFileSync(chessFile,'utf8')))
+  if(fs.existsSync(flightsFile))flights=JSON.parse(fs.readFileSync(flightsFile,'utf8'))
+  beeCourse.onFinish=finishFlight
   board=openBoard()
   server.listen(process.env.PORT||3000,()=>console.log('Port',server.address().port))
   let dirty=false

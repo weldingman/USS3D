@@ -92,17 +92,42 @@ const BeeCourse=((world,rally)=>{
     delete p.airVelocity
     delete p.bloom
     delete p.courseResult
-    p.course={index:0,start:now}
+    p.course={index:0,start:now,frames:[[0,...p.body.x]]}
   }
   function advance(p,from,now){
     const run=p.course
+    if(run?.frames){
+      const frames=run.frames,t=now-run.start
+      if(t>frames.at(-1)[0]){
+        // Bound memory even if a pilot leaves the race running for hours.
+        if(frames.length>=4096)run.frames=frames.filter((_,i)=>i%2===0)
+        run.frames.push([t,...p.body.x.map(v=>Math.round(v*10)/10)])
+      }
+    }
     if(!run||!crossed(gates[run.index],from,p.body.x))return
     if(++run.index<gates.length)return
     const time=now-run.start
     p.courseBest=Math.min(p.courseBest??Infinity,time)
     p.courseResult={time,until:now+10000}
     delete p.course
+    if(run.frames?.length>1)BeeCourse.onFinish?.({name:p.name||'Uss '+(p.id+1),time,frames:run.frames})
   }
-  return {start,hiveNode,hiveTree,gates,lapStart,lapEnd,rallyLine,near,crossed,command,advance}
+  function rank(rows,flight){
+    return [...rows,flight].sort((a,b)=>a.time-b.time).slice(0,3)
+  }
+  function pose({frames,time},elapsed){
+    const t=elapsed%time
+    let lo=0,hi=frames.length-1
+    while(hi-lo>1){
+      const mid=(lo+hi)>>1
+      if(frames[mid][0]<=t)lo=mid
+      else hi=mid
+    }
+    const a=frames[lo],b=frames[hi],f=(t-a[0])/(b[0]-a[0])
+    const [x,y,z]=sub(b,a).slice(1)
+    return {point:a.slice(1).map((v,i)=>v+(b[i+1]-v)*f),
+      yaw:Math.atan2(z,x),tilt:Math.atan2(y,Math.hypot(x,z))}
+  }
+  return {rank,pose,start,hiveNode,hiveTree,gates,lapStart,lapEnd,rallyLine,near,crossed,command,advance}
 })(typeof module!=='undefined'?require('./world'):World,typeof module!=='undefined'?require('./rally'):Rally)
 if(typeof module!=='undefined')module.exports=BeeCourse

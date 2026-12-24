@@ -29,7 +29,7 @@ test('a fresh server restores player, board, ink on both sides and orchard data'
   fs.mkdirSync(dir+'/.worms')
   fs.writeFileSync(dir+'/'+name,JSON.stringify({name:'Ülle',score:40}))
   await first.restore()
-  const files=['messages.json','messages.json.ink1','messages.json.ink-1']
+  const files=['.flights.json','messages.json','messages.json.ink1','messages.json.ink-1']
   for(const file of files){
     fs.writeFileSync(dir+'/'+file,file==='messages.json'?'[{"message":"Tere!"}]':Buffer.from([0,255,1]))
     first.changed(dir+'/'+file)
