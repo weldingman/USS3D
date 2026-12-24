@@ -53,6 +53,8 @@ function appleAt(p,node){
 }
 const swings=new WeakMap()
 function leave(p,fall=false){
+  delete p.flower
+  delete p.bloom
   delete p.bee
   delete p.nectar
   delete p.spin
@@ -606,28 +608,60 @@ function caveCommand(p,action){
 const {atHive,hiveBase,meadow,flowerGrowth,nectarCapacity}=require('./world')
 const beds=meadow(),pickedBeds=new Map()
 let honey=0
-function forage(p,now){
+function nearestFlower(p){
   const [x,y,z]=p.body.x
-  const [hx,hy,hz]=hiveBase
-  if(p.nectar&&z>=hz&&Math.hypot(x-hx,y-(hy-20),z-(hz+28))<=55){
-    honey+=p.nectar
-    delete p.nectar
-    return
-  }
   if(y<240||p.nectar>=nectarCapacity)return
+  let nearest,range=25
   for(const bed of beds){
-    if(pickedBeds.has(bed.id)||Math.abs(x-bed.x)>43||Math.abs(z-bed.z)>43)continue
+    if(pickedBeds.has(bed.id)||Math.abs(x-bed.x)>46||Math.abs(z-bed.z)>46)continue
     for(let i=0;i<4;i++){
       const growth=flowerGrowth(bed,i)
       if(growth<=.45)break
       const angle=bed.phase+i*2.4
       const top=290-(16+5*Math.sin(angle))*growth
-      if(Math.hypot(x-bed.x-i*7*Math.cos(angle),y-top,z-bed.z-i*7*Math.sin(angle))>22)continue
-      pickedBeds.set(bed.id,now+20000)
-      p.nectar=(p.nectar||0)+1
-      return
+      const u=bed.x+i*7*Math.cos(angle),v=bed.z+i*7*Math.sin(angle)
+      const distance=Math.hypot(x-u,y-top,z-v)
+      if(distance>range)continue
+      if([...players.values()].some(other=>other.flower?.bed===bed.id))break
+      nearest={bed:bed.id,color:bed.color,point:[u,top-5,v]}
+      range=distance
     }
   }
+  return nearest
+}
+function takeOff(p){
+  delete p.flower
+  delete p.bloom
+  p.walk=0
+  p.body.x=[p.body.x[0],232,p.body.x[2]]
+}
+function flowerCommand(p,s,now){
+  const game=p.flower
+  if(!game){
+    const target=nearestFlower(p)
+    if(!target||s!=='flower:'+target.bed)return
+    p.body.x=target.point
+    p.walk=0
+    delete p.bloom
+    p.flower={bed:target.bed,color:target.color,until:now+20000,hits:0,petal:Math.floor(Math.random()*5)}
+    return
+  }
+  if(now>=game.until||s==='flower:cancel')return takeOff(p)
+  if(s!=='drop:'+game.hits+':'+game.petal)return
+  if(++game.hits===3){
+    pickedBeds.set(game.bed,now+20000)
+    p.nectar=(p.nectar||0)+1
+    takeOff(p)
+  }else game.petal=(game.petal+1+Math.floor(Math.random()*4))%5
+}
+function forage(p){
+  const [x,y,z]=p.body.x
+  const [hx,hy,hz]=hiveBase
+  if(p.nectar&&z>=hz&&Math.hypot(x-hx,y-(hy-20),z-(hz+28))<=55){
+    honey+=p.nectar
+    delete p.nectar
+  }
+  p.bloom=nearestFlower(p)?.bed
 }
 function turnAtHive(p,yaw){
   if(!atHive(p)||!p.look){delete p.spin;return}
@@ -657,6 +691,8 @@ function landBee(p){
   const [x,,z]=p.body.x
   if(riverAt(x,z)||grove.some(([a,,b])=>Math.hypot(x-a,z-b)<60)||
     [hiveBase,noticeBoard,chessBoard,rallyIsland].some(([a,,b])=>Math.abs(x-a)<65&&Math.abs(z-b)<45))return
+  delete p.flower
+  delete p.bloom
   delete p.bee
   delete p.nectar
   delete p.tailSpace
@@ -688,6 +724,7 @@ function command(p,s){
   if(inFlight(p.body?.peel??p.apple))return
   if(p.flight||p.falling&&p.body?.ground)return
   if(p.bee){
+    if(p.flower||s.startsWith('flower:'))return flowerCommand(p,s,Date.now())
     if(s==='landBee')return landBee(p)
     if(s!=='stop'&&s!=='resume'&&!/^m-?\d{1,4},-?\d{1,4}$/.test(s))return
   }
@@ -1112,7 +1149,15 @@ function tick(){
   growApples(Date.now())
   for(const p of players.values()){
     if(inFlight(p.body?.peel??p.apple))continue
-    if(p.bee){beeStep(p);forage(p,forageTime);continue}
+    if(p.bee){
+      if(p.flower){
+        if(forageTime>=p.flower.until)takeOff(p)
+      }else{
+        beeStep(p)
+        forage(p)
+      }
+      continue
+    }
     if(p.flight){fly(p);continue}
     if(p.falling){drop(p);continue}
     if(p.body&&p.apple<0){

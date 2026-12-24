@@ -120,6 +120,18 @@ button{min-height:38px}#hint{margin:6px 0;font-size:12px}section{height:auto;min
 }
 @media(max-width:849px){#garage:not([hidden]){grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;padding:8px}#garage #bodyPreview{height:48px}#garage label,#garage output{font-size:11px}#race:has(#garage:not([hidden])) #circuit{max-height:calc(96dvh - 365px)}}
 @media(max-width:540px){#garage:not([hidden]){grid-template-columns:repeat(2,minmax(0,1fr))}#garage select{padding:2px}#race:has(#garage:not([hidden])) #circuit{max-height:calc(96dvh - 425px)}}
+#flowerGame{color:#fff7d9;text-align:center;width:min(94vw,410px);max-height:96dvh;padding:18px;border:1px solid #729978;border-radius:26px;background:radial-gradient(ellipse at center,#356349,#102f2d 72%);box-shadow:0 22px 80px #001c}
+#flowerGame::backdrop{background:#03161dc9;backdrop-filter:blur(4px)}
+#flowerGame h2{margin:0;font-size:22px}
+#flowerGame p{font-size:14px;margin:6px 0;color:#daefdd}
+#flowerGame .clock{display:flex;justify-content:space-between;font:bold 16px monospace;color:#ffe488}
+#bloom{width:min(72vw,48dvh,290px);aspect-ratio:1;position:relative;margin:0 auto 10px}
+#bloom button{position:absolute;left:34%;top:0;width:32%;height:49%;min-height:0;margin:0;padding:0;border-radius:55% 55% 50% 50%;background:radial-gradient(ellipse at 50% 6%,#ffffffa8,transparent 58%),linear-gradient(var(--petal) 52%,#ffa645);transform-origin:50% 102%;transform:rotate(var(--angle));box-shadow:inset 0 0 0 2px #fff5,0 5px 12px #1126;color:#35243d;touch-action:manipulation}
+#bloom span{position:absolute;top:11%;left:0;width:100%;transform:rotate(calc(-1 * var(--angle)))}
+#bloom .ripe:after{content:'';position:absolute;left:29%;top:33%;width:42%;aspect-ratio:1;border-radius:70% 8% 70% 70%;transform:rotate(-45deg);background:radial-gradient(circle at 65% 30%,white 8%,#fff477 14%,#ffb000 52%,#c45b00);box-shadow:0 0 0 3px #8c4c0c,0 0 20px 6px #ffef70}
+#bloom:after{content:'';position:absolute;inset:36%;border-radius:50%;background:radial-gradient(#9c510b 16%,transparent 20%) 0 0/9px 9px,#ffbb28;box-shadow:inset 0 0 12px #cb6504,0 0 0 4px #ffe988;pointer-events:none}
+#leaveFlower{background:#d6f7e7;box-shadow:none}
+@media(max-height:460px){#flowerGame{padding:8px}#flowerGame h2{font-size:16px}#bloom{width:45dvh;margin-bottom:0}}
 </style>
 <main>
 <header><h1>ÕUNAUSS <em>3D</em></h1><label><span>MÄNGIJA </span><input id="nickname" aria-label="Mängija nimi" placeholder="Sinu nimi" maxlength="16" autocomplete="off"></label><span id="status">Ühendan…</span></header>
@@ -133,6 +145,19 @@ button{min-height:38px}#hint{margin:6px 0;font-size:12px}section{height:auto;min
 <section><button id="fpv">B · FPV</button><button hidden id="mouseMode">Hiir · lohista</button><button id="release" hidden>Lase lahti</button><button id="dive" hidden>Sukeldu</button><button id="eat" hidden>Tühik · hammusta</button><button id="skin" hidden>Koorele</button><button id="back" hidden>↩ Puule</button><button id="near" hidden>Q −</button><button id="far" hidden>E +</button><button id="view" hidden>Vaade · 3D</button><button id="reset">↺</button><div id="hint">Vali õun ja uss ronib selleni mööda oksi.</div></section>
 <footer><span>WASD / nooled · liigu</span><span id="mode">ÕUNAPUU</span><span>◆ +10 PUNKTI</span></footer>
 </main>
+<dialog id="flowerGame" aria-labelledby="flowerTitle">
+  <h2 id="flowerTitle">Korja nektarit</h2>
+  <p>Taba kolm kuldset tilka. Puuduta õielehte või vajuta 1–5.</p>
+  <div class="clock"><span id="dropCount" aria-live="polite"></span><span id="dropClock"></span></div>
+  <div id="bloom">
+    <button id="petal0" style="--angle:0deg"><span>1</span></button>
+    <button id="petal1" style="--angle:72deg"><span>2</span></button>
+    <button id="petal2" style="--angle:144deg"><span>3</span></button>
+    <button id="petal3" style="--angle:216deg"><span>4</span></button>
+    <button id="petal4" style="--angle:288deg"><span>5</span></button>
+  </div>
+  <button id="leaveFlower">Lenda edasi</button>
+</dialog>
 <dialog id="chess" aria-label="Male">
 <div style="display:flex;align-items:center;justify-content:space-between;gap:8px"><h2>♞ Male</h2><span id="chessPlayers"></span><button id="chessClose" aria-label="Lahku lauast">×</button></div>
 <div id="squares"></div>

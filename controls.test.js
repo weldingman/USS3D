@@ -989,3 +989,21 @@ test('touch maze input survives short taps, holds and downward movement at the e
   assert.ok(run('viewButton.onclick();!cave&&!caveOpen&&fpv&&mazePad.hidden&&!stick.hidden'))
   assert.equal(run('viewButton.textContent'),'Üldvaade')
 })
+
+test('flower landing and petal keys use the same commands as touch controls',t=>{
+  t.after(()=>players.clear())
+  const {context,listeners}=setupControls(true)
+  vm.runInContext(`
+    me.bee=true
+    me.bloom=0
+    const sent=[]
+    send=s=>sent.push(s)
+  `,context)
+  listeners.keydown({code:'Space',preventDefault(){}})
+  assert.equal(vm.runInContext('sent.at(-1)',context),'flower:0')
+  vm.runInContext('me.flower={hits:1,petal:2};petals[2].onclick()',context)
+  listeners.keydown({code:'Digit3'})
+  assert.equal(vm.runInContext('sent.slice(-2).join(",")',context),'drop:1:2,drop:1:2')
+  vm.runInContext('leaveFlower()',context)
+  assert.equal(vm.runInContext('sent.at(-1)',context),'flower:cancel')
+})

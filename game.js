@@ -252,6 +252,39 @@ paper.onkeydown=e=>{
   if(e.key==='Escape')closePaper()
   if(e.key==='Enter'&&!note.hidden&&!note.readOnly&&note.value.trim())loadPaper(true)
 }
+const flowerDialog=el('flowerGame')
+const petals=Array.from({length:5},(_,i)=>{
+  const button=el('petal'+i)
+  button.onclick=()=>pickDrop(i)
+  return button
+})
+function pickDrop(i){
+  if(me?.flower)send('drop:'+me.flower.hits+':'+i)
+}
+function leaveFlower(){send('flower:cancel')}
+el('leaveFlower').onclick=leaveFlower
+flowerDialog.oncancel=e=>{e.preventDefault();leaveFlower()}
+function syncFlower(){
+  const game=me.flower
+  if(!game){
+    if(flowerDialog.open)flowerDialog.close()
+    return
+  }
+  if(!flowerDialog.open){
+    stopWalking()
+    drag=null
+    if(document.pointerLockElement===arena)document.exitPointerLock()
+    flowerDialog.style.setProperty('--petal',game.color)
+    flowerDialog.showModal()
+  }
+  el('dropCount').textContent=game.hits+' / 3'
+  el('dropClock').textContent=Math.max(0,Math.ceil((game.until-state.now)/1000))+' s'
+  petals.forEach((button,i)=>{
+    const active=game.petal===i
+    button.classList.toggle('ripe',active)
+    button.setAttribute('aria-label','Kroonleht '+(i+1)+(active?', nektaritilk':''))
+  })
+}
 function send(s){if(ws?.readyState===1)ws.send(s)}
 const touchUI=typeof matchMedia==='function'&&matchMedia('(any-pointer:coarse), (max-width:760px)').matches
 const nickname=el('nickname')
@@ -322,8 +355,18 @@ function connect(){
     const oldSkin=me?.body?.peel
     const previous=me?.apple
     for(const player of state.players)if(player.exposed)joinGroundTail(player)
+    const lastFlower=me?.flower
     const cargo=me?.nectar
     me=state.players.find(p=>p.id===id)
+    syncFlower()
+    if(lastFlower&&!me.flower&&me.bee){
+      const notice=el('duel')
+      notice.textContent=me.nectar>(cargo||0)?'Nektar +1 · '+me.nectar+' / '+World.nectarCapacity:
+        state.now>=lastFlower.until?'Aeg sai otsa · Proovi uuesti':'Korjamine katkestatud'
+      notice.hidden=false
+      clearTimeout(notice.timer)
+      notice.timer=setTimeout(()=>notice.hidden=true,1700)
+    }
     if(cargo&&me.bee&&!me.nectar){
       const notice=el('duel')
       notice.textContent='Nektarist sai mesi! +'+cargo+' · Tarus kokku '+state.honey
@@ -447,12 +490,13 @@ function connect(){
     if(me.bee){
       el('mode').textContent='MESILANE'
       el('release').hidden=false
-      el('release').textContent=(touchUI?'':'Tühik · ')+'Maandu'
+      el('release').textContent=(touchUI?'':'Tühik · ')+(me.bloom!=null?'Maandu õiele':'Maandu murule')
       el('hint').textContent=me.nectar>=World.nectarCapacity?'Koorem täis · Lenda kaardil märgitud taru lennuava juurde':
-        weather.thaw<=.35?'Õied avanevad lume sulades':'Lenda madalalt üle heledate õiesüdamike · Vii nektar lamavtarusse'
+        weather.thaw<=.35?'Õied avanevad lume sulades':'Lenda madalalt õie juurde ja vali „Maandu õiele“'
     }else if(fpv&&World.atHive(me))el('hint').textContent='Tarus on '+(state.honey||0)+' ühikut mett · Mesilaseks saamiseks tee kolm täispööret'
   }
   ws.onclose=e=>{
+    if(flowerDialog.open)flowerDialog.close()
     window.rallyUI?.close()
     window.chessTable?.close()
     closePaper()
@@ -486,7 +530,7 @@ el('skin').onclick=()=>{
 }
 el('release').onclick=releaseSwing
 function releaseSwing(){
-  if(me?.bee){stopWalking();send('landBee');return}
+  if(me?.bee){stopWalking();send(me.bloom!=null?'flower:'+me.bloom:'landBee');return}
   if(!me?.hanging)return
   stopWalking()
   send('release')
@@ -507,6 +551,11 @@ el('eat').onclick=()=>{
   send('bite:'+targetBlock.k+':'+targetBlock.dir.join(','))
 }
 window.addEventListener('keydown',e=>{
+  if(me?.flower){
+    if(/^Digit[1-5]$/.test(e.code)&&!e.repeat)pickDrop(Number(e.code.slice(-1))-1)
+    if(e.code==='Space')e.preventDefault()
+    return
+  }
   if(cave&&e.code==='Escape'){leaveCave();return}
   if(window.rallyUI?.open||window.chessTable?.open)return
   if(e.code==='KeyF'&&!e.repeat&&World.nearRally(me)){window.rallyUI?.enter();return}
@@ -1642,7 +1691,7 @@ el('fpv').onclick=()=>{
   mouseMode()
 }
 document.addEventListener('mousemove',e=>{
-  if(!fpv||!freeMouse||!me||e.sourceCapabilities?.firesTouchEvents)return
+  if(!fpv||!freeMouse||!me||me.flower||e.sourceCapabilities?.firesTouchEvents)return
   lookYaw+=e.movementX*.0045
   lookPitch=Math.max(-Math.PI/2,Math.min(Math.PI/2,lookPitch+e.movementY*.0045))
 })
@@ -2026,7 +2075,7 @@ function drawFPV(){
     fill('#ffdb67')
     text('Nektar '+(me.nectar||0)+' / '+World.nectarCapacity+'     ·     Mesi tarus '+(state.honey||0),0,height*.4-35)
   }
-  const beeHint=me.bee?(me.nectar>=World.nectarCapacity?'Vii nektar tarusse':'Mesilane · kõrgus '+Math.round(290-me.body.x[1])):
+  const beeHint=me.bloom!=null?(touchUI?'Maandu õiele':'Tühik · Maandu õiele'):me.bee?(me.nectar>=World.nectarCapacity?'Vii nektar tarusse':'Mesilane · kõrgus '+Math.round(290-me.body.x[1])):
     World.atHive(me)?'Keeruta · '+Math.floor(Math.abs(me.spin||0)*180/Math.PI)+'° / 1080°':null
   fill('#ffffff');text(beeHint||(skin!==undefined?(targetBlock?(touchUI?'Hammusta':'Tühik · hammusta'):'Sihi õuna · R'):me.flight?'Lend':state.hedgehogs?.some(h=>h.target===id)?'Siil jälitab sind!':me.falling?'Kukud…':me.hanging?swingGuide():tree?(me.body.ground?(me.body.bridge?'Sild':onIce()?'Jääl':belowIce()?'Jääauk on idas':inRiver()?(me.body.diving?'↑ Pinnale':'↓ Sukeldu'):World.nearRally(me)?'Õunaralli · F':World.nearChess(me)?window.chessTable.hint():boardFace&&canWrite(boardFace.side)?'Klõpsa tahvlil':'Maapind'):me.body.limb<=3?'Tüvi':'Oks'):'↑  '+focus.label),0,height*.4)
 }

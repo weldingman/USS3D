@@ -1,6 +1,6 @@
 const test=require('node:test')
 const assert=require('node:assert/strict')
-const {tick,players,leave,saveWorld,restoreWorld}=require('./server')
+const {command,tick,players,leave,saveWorld,restoreWorld}=require('./server')
 const {meadow,setThaw,hiveBase,nectarCapacity}=require('./world')
 
 test('bees share blooming patches and turn their cargo into persistent honey only at the entrance',t=>{
@@ -19,21 +19,55 @@ test('bees share blooming patches and turn their cargo into persistent honey onl
     p.body.x=[bed.x,y,bed.z]
     tick()
   }
+  const hit=()=>command(p,'drop:'+p.flower.hits+':'+p.flower.petal)
+  const land=()=>command(p,'flower:'+p.bloom)
+  const harvest=()=>{land();hit();hit();hit()}
   setThaw(0)
   visit(isolated[0])
-  assert.ok(!p.nectar)
+  command(p,'flower:'+isolated[0].id)
+  assert.ok(!p.flower)
   setThaw(1)
   visit(isolated[0],200)
-  assert.ok(!p.nectar)
+  assert.equal(p.bloom,undefined)
   visit(isolated[0])
   tick()
-  assert.equal(p.nectar,1)
-  const other={...p,id:2,nectar:0}
+  assert.ok(!p.nectar)
+  assert.equal(p.bloom,isolated[0].id)
+  const other={...p,id:2,body:{...p.body}}
   players.set(2,other)
-  tick()
-  assert.equal(other.nectar,0)
+  land()
+  command(other,'flower:'+isolated[0].id)
+  assert.ok(!other.flower)
   players.delete(2)
-  for(let i=1;i<=nectarCapacity;i++)visit(isolated[i])
+  const point=p.body.x
+  command(p,'m1000,0')
+  tick()
+  assert.deepEqual(p.body.x,point)
+  command(p,'drop:0:'+((p.flower.petal+1)%5))
+  assert.equal(p.flower.hits,0)
+  hit()
+  command(p,'flower:cancel')
+  assert.ok(!p.nectar&&!p.flower)
+  visit(isolated[0])
+  land()
+  now+=20001
+  tick()
+  assert.ok(!p.nectar&&!p.flower)
+  visit(isolated[0])
+  land()
+  hit();hit()
+  assert.ok(!p.nectar)
+  hit()
+  assert.equal(p.nectar,1)
+  assert.ok(!p.flower)
+  visit(isolated[0])
+  assert.equal(p.bloom,undefined)
+  for(let i=1;i<nectarCapacity;i++){
+    visit(isolated[i])
+    harvest()
+  }
+  visit(isolated[nectarCapacity])
+  assert.equal(p.bloom,undefined)
   assert.equal(p.nectar,nectarCapacity)
   const [x,,z]=hiveBase
   p.body.x=[x,270,z-28]
@@ -47,6 +81,7 @@ test('bees share blooming patches and turn their cargo into persistent honey onl
   assert.equal(delivered.honey,nectarCapacity)
   now+=20001
   visit(isolated[0])
+  harvest()
   assert.equal(p.nectar,1)
   restoreWorld({...saved,honey:undefined})
   assert.equal(saveWorld().honey,0)
