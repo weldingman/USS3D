@@ -976,9 +976,9 @@ function drawBee(flowers,time,phase,surface,door,visible){
 }
 function drawPlayerBee(player,center,time,surface,heading=player.look?.[0]||0){
   const [dx,,dz]=surfaceAxes(player.body,heading,0,null)[2]
-  const tilt=Math.max(-.5,Math.min(.5,(player.airVelocity?.[1]||0)*.025))
+  const tilt=Math.max(-.87,Math.min(.87,(player.airVelocity?.[1]||0)*.045))
   const slip=dot3(player.airVelocity||[0,0,0],[-dz,0,dx])
-  const roll=player===me?beeRoll:Math.max(-.55,Math.min(.55,-slip*.039))
+  const roll=player===me?beeRoll:Math.max(-.8,Math.min(.8,-slip*.058))
   beeModel(center,Math.atan2(dz,dx),time,player.id,surface,4,tilt,player,roll)
 }
 function beeModel([x,y,z],yaw,time,phase,surface,size=1,tilt=0,player,roll=0){
@@ -2039,10 +2039,10 @@ function bankBeeCamera(axes,now){
   lastBeeFrame=now
   if(elapsed>350)beeBank=beeRoll=0
   const speed=Math.min(1,Math.hypot(velocity[0],velocity[2])/18)
-  const target=Math.max(-.55,Math.min(.55,turn*.11*speed+strafe*.58-slip*.035))
+  const target=Math.max(-.8,Math.min(.8,turn*.17*speed+strafe*.87-slip*.052))
   // Roll the body into the turn, letting the horizon follow more gently.
   beeRoll+=(target-beeRoll)*(1-Math.exp(-elapsed/(155+12*(me.nectar||0))))
-  beeBank+=(beeRoll*.32-beeBank)*(1-Math.exp(-elapsed/95))
+  beeBank+=(beeRoll*.36-beeBank)*(1-Math.exp(-elapsed/95))
   return [mixDir(right,down,-beeBank),mixDir(down,right,beeBank),forward]
 }
 function courseTime(ms){
@@ -2150,8 +2150,8 @@ function beeChaseCamera(base,now){
   // Settle behind the bee at grass height instead of swinging overhead on descent.
   const t=Math.max(0,Math.min(1,(base[1]-270)/(World.flightArea.floor-270)))
   const skim=t*t*(3-2*t)
-  const minPitch=Math.max(-.36,-.28-(World.flightArea.floor-base[1])*.01)
-  let pitch=Math.max(minPitch,Math.min(1.32,lookPitch+.16))
+  const minPitch=Math.max(-1.1,-.28-(World.flightArea.floor-base[1])*.01)
+  let pitch=Math.max(minPitch,Math.min(1.48,lookPitch+.16))
   pitch+=(Math.max(-.12,Math.min(.11,lookPitch+.035))-pitch)*skim
   const approach=World.bridges.reduce((weight,b)=>{
     const distance=Math.hypot(base[0]-b.x,base[2]-b.z)

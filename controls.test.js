@@ -1037,7 +1037,7 @@ test('bee bank eases into a turn without changing aim and levels in hover',()=>{
       return [angle,tilted[2],beeBank]
     })()
   `,context)
-  assert.ok(angle>0&&angle<.085)
+  assert.ok(angle>.08&&angle<.1)
   assert.equal(aim[2],-1)
   assert.ok(Math.abs(level)<.001)
   players.clear()
@@ -1122,6 +1122,24 @@ test('space cannot land a bee on grass and G only lands low over clear ground',t
   assert.equal(vm.runInContext('actions.join(",")',context),'stop,landBee')
 })
 
+test('bee and chase camera pitch steeply in open air',t=>{
+  t.after(()=>players.clear())
+  const {context}=setupControls()
+  const angles=vm.runInContext(`(()=>{
+    const tilts=[]
+    beeModel=(...args)=>tilts.push(args[6])
+    for(const sign of [-1,1]){
+      me.airVelocity=[0,sign*22,0]
+      drawPlayerBee(me,me.body.x,0,null)
+      lookPitch=sign*Math.PI/2
+      tilts.push(beeChaseCamera([0,100,0],1000).axes[2][1])
+    }
+    return tilts
+  })()`,context)
+  assert.ok(angles[0]<-.8&&angles[1]<-.85)
+  assert.ok(angles[2]>.8&&angles[3]>.98)
+})
+
 test('in flight the bee rolls into both turns more than the horizon and levels out',t=>{
   t.after(()=>players.clear())
   const {context}=setupControls()
@@ -1142,8 +1160,8 @@ test('in flight the bee rolls into both turns more than the horizon and levels o
     for(let i=1;i<=50;i++)bankBeeCamera(basis(),1000+i*30)
     return [right,bank,left,beeRoll]
   })()`,context)
-  assert.ok(right>bank&&bank>0&&right<=.55)
-  assert.ok(left<0&&left>=-.55)
+  assert.ok(right>bank&&bank>0&&right<=.8)
+  assert.ok(left<0&&left>=-.8)
   assert.ok(Math.abs(level)<.001)
 })
 
