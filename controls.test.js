@@ -13,7 +13,7 @@ function setupControls(touch=false){
   const listen=(name,fn)=>{listeners[name]=fn}
   let pulse,period
   const context=vm.createContext({
-    matchMedia:()=>({matches:touch}),viewButton,BeeCourse:require('./bee-course'),World:require('./world'),window:{addEventListener:listen},
+    matchMedia:()=>({matches:touch}),viewButton,BeeFlight:require('./bee-flight'),BeeCourse:require('./bee-course'),World:require('./world'),window:{addEventListener:listen},
     document:{createElement:()=>({style:{}}),getElementById:id=>id==='fpv'?viewButton:({children:[],replaceChildren(){},style:{},classList:{add(){}}}),addEventListener:listen},
     performance,HALF_PI:Math.PI/2,constrain:(v,a,b)=>Math.max(a,Math.min(v,b)),
     location:{protocol:'http:',host:'localhost'},
@@ -1254,4 +1254,65 @@ test('bee camera keeps moving through delayed and batched flight snapshots witho
   assert.ok(run('Math.abs(cameraLocation(10000)[2]-cameraLocation(9000)[2])<.001'))
   run('clock=990;state.now=990;me.walk=0;delete me.airVelocity;updateMotion(-1)')
   assert.equal(run('cameraLocation(1250)[2]'),-180)
+})
+
+test('offline flight stays steerable, records bridge crossings and reconciles without trusting client position',t=>{
+  t.after(()=>players.clear())
+  const {context,listeners,pulse}=setupControls()
+  const run=code=>vm.runInContext(code,context)
+  run(`
+    let clock=0
+    performance={now:()=>clock}
+    state={now:10000,received:0}
+    ws.readyState=3
+    const gateIndex=BeeCourse.gates.findIndex(g=>g.label==='Silla alt läbi')
+    const [x,y,z]=BeeCourse.gates[gateIndex].point
+    me={apple:-1,bee:true,beeTime:10000,course:{index:gateIndex,start:2000},
+      body:{ground:true,x:[x+70,y,z],forward:[-1,0,0],n:[0,-1,0]}}
+    const original=JSON.stringify(me)
+    const messages=[]
+    send=s=>messages.push(s)
+  `)
+  listeners.keydown({code:'KeyW',preventDefault(){}})
+  const frames=[]
+  for(let i=1;i<=30;i++){
+    run('clock='+i*50)
+    pulse()
+    frames.push(run('cameraLocation(clock)[0]'))
+  }
+  assert.ok(frames.slice(4).every((x,i)=>x<frames[i+3]))
+  assert.ok(run('me.course.index===gateIndex+1'))
+  run('lookYaw=.9;clock=2200')
+  pulse()
+  assert.ok(run('me.body.x[2]<z-10'))
+  run('resumeFlight(10000)')
+  const samples=JSON.parse(run("messages.at(-1).slice(13)"))
+  const original=JSON.parse(run('original'))
+  require('./bee-flight').replay(original,samples,12200)
+  assert.deepEqual(original.body.x,JSON.parse(run('JSON.stringify(me.body.x)')))
+  assert.equal(original.course.index,run('me.course.index'))
+  run('clock=6000')
+  pulse()
+  assert.equal(run('flightGap.samples.length'),require('./bee-flight').maxSteps)
+})
+
+test('in free flight and races the chase camera fits under both decks in either direction',t=>{
+  t.after(()=>players.clear())
+  const {context}=setupControls()
+  assert.ok(vm.runInContext(`(()=>{
+    me.bee=true
+    for(const bridge of World.bridges)for(const course of [null,{index:3}])for(const direction of [-1,1]){
+      me.course=course
+      me.body={ground:true,forward:[direction,0,0],n:[0,-1,0]}
+      for(const pitch of [-1,0,1])for(const offset of [-80,0,80]){
+        lookPitch=pitch
+        const base=[bridge.x+offset,271,bridge.z+34]
+        const {eye,axes}=beeChaseCamera(base,1000)
+        if(eye[1]<=290-World.bridgeHeight(34)+4||eye[1]>=290)return false
+        const d=delta3(base,eye)
+        if(dot3(d,axes[2])<50||Math.abs(dot3(d,axes[1]))>35)return false
+      }
+    }
+    return true
+  })()`,context))
 })

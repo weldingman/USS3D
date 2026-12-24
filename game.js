@@ -349,6 +349,38 @@ function showFallTimer(timer){
   el('fallBar').style.width=Math.min(100,progress*100)+'%'
 }
 let snowTracks=[]
+// Short network gaps use the same fixed-step physics as the server. Keep
+// steering samples only, so a client never submits coordinates or gate results.
+let flightGap=null
+function continueFlight(now){
+  if(!fpv||!me?.bee||me.flower||me.comb||!state||!me.beeTime)return
+  const age=now-state.received
+  if(age<150||(!flightGap&&ws?.readyState===1&&age<405))return
+  const {tickMs,maxSteps}=BeeFlight
+  if(!flightGap){
+    flightGap={stamp:me.beeTime,samples:[],from:me.body.x,to:me.body.x,start:state.received}
+  }
+  const gap=flightGap
+  const steps=Math.min(maxSteps,Math.floor(age/tickMs))
+  while(gap.samples.length<steps){
+    const sample=[...flightDrive(),Math.atan2(Math.sin(lookYaw),Math.cos(lookYaw)),lookPitch]
+    gap.samples.push(sample)
+    gap.from=me.body.x
+    gap.start=state.received+gap.samples.length*tickMs
+    BeeFlight.apply(me,sample,gap.stamp+gap.samples.length*tickMs)
+    gap.to=me.body.x
+    if(motion){
+      motion.heading=me.body.forward
+      motion.oldHeading=me.body.forward
+    }
+  }
+  if(age>450)el('status').textContent=steps===maxSteps?'Ootan ühendust…':'Lendan ühenduseta…'
+}
+function resumeFlight(stamp){
+  continueFlight(performance.now())
+  const skip=flightGap?Math.max(0,Math.round((stamp-flightGap.stamp)/BeeFlight.tickMs)):0
+  send('resumeFlight:'+JSON.stringify(flightGap?.samples.slice(skip)||[]))
+}
 function connect(){
   ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host)
   ws.onmessage=e=>{
@@ -369,7 +401,8 @@ function connect(){
       // During a live reconnect retain the camera and physical key/stick state.
       // Keyup, blur and touch release still clear controls while the socket is down.
       if(!me?.bee)me=null
-      motion=climbBlend=null
+      if(data.resume)resumeFlight(data.resume)
+      if(!flightGap)motion=climbBlend=null
       tails.clear()
       boardToken=data.boardToken
       lastLook=''
@@ -377,9 +410,16 @@ function connect(){
       if(nickname.value)send('name:'+nickname.value)
       return
     }
+    if(data.players?.some(p=>p.id===id&&p.resuming))return
     for(const [i,h] of (data.hedgehogs||[]).entries()){
       const prev=state?.hedgehogs?.[i]
       h.from=prev?[prev.x,prev.z]:[h.x,h.z]
+    }
+    if(flightGap){
+      const from=cameraLocation(performance.now())
+      flightGap=null
+      // Reconcile from the displayed point, including when a turn happened offline.
+      if(motion)motion={...motion,velocity:null,from,to:from,start:performance.now(),duration:90}
     }
     state=data
     if(Number.isFinite(data.thaw)&&data.thaw!==weather.thaw){
@@ -1817,6 +1857,7 @@ function flightMotion(from,to,now,previous){
   return pose
 }
 function cameraLocation(now){
+  if(flightGap)return mix3(flightGap.from,flightGap.to,Math.max(0,Math.min(1,(now-flightGap.start)/BeeFlight.tickMs)))
   if(!motion)return location3()
   if(motion.velocity)return flightPosition(motion,now)
   // Bridge small gaps in the 90 ms ground snapshots, bounded to 45 ms.
@@ -1917,6 +1958,7 @@ function syncLook(){
 }
 // Movement has its own clock even when p5 skips a frame.
 setInterval(()=>{
+  continueFlight(performance.now())
   syncLook()
   if(fpv&&held&&me?.apple<0&&ws?.readyState===1)stepFPV(0)
 },50)
@@ -1952,15 +1994,19 @@ function swingGuide(){
 function selectExit(direction){
   return exits().map(p=>({...p,score:dot3(p.v,direction)})).sort((a,b)=>b.score-a.score)[0]
 }
+function flightDrive(){
+  const active=(k,a)=>Number(pressed.has(k)||pressed.has(a))
+  const f=stickF+active('KeyW','ArrowUp')-active('KeyS','ArrowDown')
+  const r=stickR+active('KeyD','ArrowRight')-active('KeyA','ArrowLeft')
+  const x=Math.round(1000*(f*cos(lookYaw)-r*sin(lookYaw)))
+  const y=Math.round(1000*(f*sin(lookYaw)+r*cos(lookYaw)))
+  return [x,y]
+}
 function stepFPV(index){
   if(cave)return
   if(me.falling||me.flight)return
   if(me.apple<0){
-    const active=(k,a)=>Number(pressed.has(k)||pressed.has(a))
-    const f=stickF+active('KeyW','ArrowUp')-active('KeyS','ArrowDown')
-    const r=stickR+active('KeyD','ArrowRight')-active('KeyA','ArrowLeft')
-    const x=Math.round(1000*(f*cos(lookYaw)-r*sin(lookYaw)))
-    const y=Math.round(1000*(f*sin(lookYaw)+r*cos(lookYaw)))
+    const [x,y]=flightDrive()
     send('m'+x+','+y)
     lastMove=millis()
     return
@@ -2103,20 +2149,28 @@ function beeChaseCamera(base,now){
   // Limit only the camera pitch. Flight input still uses the full look angle.
   // Raise the trailing camera near the grass, even when looking straight up.
   const minPitch=Math.max(-.36,-.28-(World.flightArea.floor-base[1])*.01)
-  const pitch=Math.max(minPitch,Math.min(1.32,lookPitch+.16))
+  let pitch=Math.max(minPitch,Math.min(1.32,lookPitch+.16))
+  const approach=World.bridges.reduce((weight,b)=>{
+    const distance=Math.hypot(base[0]-b.x,base[2]-b.z)
+    return Math.max(weight,Math.min(1,Math.max(0,(220-distance)/80)))
+  },0)*Math.min(1,Math.max(0,(base[1]-252)/12))
+  pitch+=(Math.max(-.14,Math.min(.18,pitch))-pitch)*approach
   const axes=bankBeeCamera(surfaceAxes(me.body,lookYaw,pitch),now)
   const eye=base.map((v,i)=>v-86*axes[2][i]-24*axes[1][i])
   // Follow the bee below the bridge deck instead of looking through the planks.
-  if(me.course&&base[1]>252){
+  if(approach){
     for(const bridge of World.bridges){
-      const distance=Math.hypot(base[0]-bridge.x,base[2]-bridge.z-34)
-      const blend=Math.min(1,Math.max(0,(205-distance)/85))*Math.min(1,(base[1]-252)/14)
-      eye[1]+=blend*Math.max(0,263-eye[1])
+      const distance=Math.hypot(base[0]-bridge.x,base[2]-bridge.z)
+      const blend=Math.min(1,Math.max(0,(220-distance)/80))*Math.min(1,(base[1]-252)/12)
+      const deck=290-World.bridgeHeight(eye[2]-bridge.z)
+      const low=Math.min(277,Math.max(264,deck+12))
+      eye[1]+=blend*(Math.max(low,Math.min(279,eye[1]))-eye[1])
     }
   }
   return {eye,axes}
 }
 function drawFPV(){
+  continueFlight(performance.now())
   const tree=me.apple<0
   if(!treeMesh.length)makeTree()
   if(!tree&&held&&millis()-lastMove>165)
@@ -3062,7 +3116,7 @@ function drawBridges(origin,surface,visible,eye){
     }
     for(const side of [-1,1])for(let i=-4;i<=4;i++){
       const u=side*(W-1),v=i*34
-      const base=p(u,v)[1],bottom=i%2===0?y+1:base+4
+      const base=p(u,v)[1],bottom=i!==0&&i%2===0?y+1:base+4
       const ring=h=>[[-2,-2],[2,-2],[2,2],[-2,2]].map(([a,b])=>[x+u+a,h,z+v+b])
       const low=ring(bottom),high=ring(base-22)
       for(let j=0;j<4;j++){

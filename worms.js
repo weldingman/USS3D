@@ -21,6 +21,10 @@ function snapshot(p){
   if(p.courseBest)saved.courseBest=p.courseBest
   if(stable&&p.bee&&p.body?.ground){
     saved.bee=true
+    if(p.beeTime&&!p.flower&&!p.comb){
+      saved.beeTime=p.beeTime
+      saved.airVelocity=p.airVelocity
+    }
     saved.nectar=p.nectar
     if(p.look)saved.look=p.look.slice()
     if(p.course)saved.course={index:p.course.index,start:p.course.start}

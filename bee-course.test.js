@@ -112,3 +112,27 @@ test('a short input delay does not kill thrust and a lost control still expires'
   assert.ok(Math.hypot(...p.airVelocity)<speed)
   assert.ok(p.course)
 })
+
+test('both underpasses work from the approach ring during short outages and reject overflight',()=>{
+  const flight=require('./bee-flight')
+  for(const [index,gate] of course.gates.entries()){
+    if(gate.label!=='Silla alt läbi')continue
+    for(const above of [false,true]){
+      const p=pilot()
+      p.body.x=course.gates[index-1].point.slice()
+      if(above)p.body.x[1]=220
+      p.body.forward=[-1,0,0]
+      p.course={index,start:100}
+      p.beeTime=1000
+      const samples=Array.from({length:20},()=>[1000,0,0,0])
+      flight.replay(p,samples,2800)
+      assert.ok(p.body.x[0]<gate.point[0]-32)
+      assert.equal(p.course.index,above?index:index+1)
+      const position=p.body.x
+      flight.replay(p,samples,2800)
+      assert.equal(p.body.x,position)
+      flight.replay(p,[[1000,0,Infinity,0]],3000)
+      assert.equal(p.body.x,position)
+    }
+  }
+})

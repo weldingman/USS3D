@@ -11,9 +11,9 @@ const BeeCourse=((world,rally)=>{
     // Cross midway between the supports, below the four-unit-thick deck.
     const {x,z}=bridges[index],lane=z+34
     const y=290-(world.bridgeHeight(34)-4)/2
-    gate('Silla lähenemine',[x+145,246,lane],41)
+    gate('Silla lähenemine',[x+145,y-4,lane],41,21)
     gate('Silla alt läbi',[x,y,lane],26,16)
-    gate('Jõe kohal',[x-115,249,lane],37)
+    gate('Jõe kohal',[x-115,y-4,lane],37,21)
   }
   function orbit(tree,angle,direction,heights,radius){
     const [x,,z]=grove[tree]

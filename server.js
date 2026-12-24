@@ -17,7 +17,9 @@ const remote=require.main===module?require('./persistence')(__dirname):null
 const worms=storage(__dirname+'/.worms',remote?.changed)
 
 const beeCourse=require('./bee-course')
-const routes = new Map([['/bee-course.js','bee-course.js'],['/rally.js','rally.js'],['/rally-ui.js','rally-ui.js'],['/chess-ui.js','chess-ui.js'],['/world.js','world.js'],['/','index.html'],['/game.js','game.js'],['/p5.js','node_modules/p5/lib/p5.min.js']])
+const beeFlight=require('./bee-flight')
+const resuming=new WeakMap()
+const routes = new Map([['/bee-flight.js','bee-flight.js'],['/bee-course.js','bee-course.js'],['/rally.js','rally.js'],['/rally-ui.js','rally-ui.js'],['/chess-ui.js','chess-ui.js'],['/world.js','world.js'],['/','index.html'],['/game.js','game.js'],['/p5.js','node_modules/p5/lib/p5.min.js']])
 const server = http.createServer((req,res)=>{
   if(req.url==="/messages")return board(req,res)
   if(req.url==='/')identify(req,res)
@@ -26,7 +28,7 @@ const server = http.createServer((req,res)=>{
   res.setHeader('Content-Type',path.endsWith('.js')?'application/javascript':'text/html; charset=utf-8')
   fs.createReadStream(__dirname+'/'+path).pipe(res)
 })
-const wss = new WebSocketServer({server,maxPayload:256})
+const wss = new WebSocketServer({server,maxPayload:4096})
 let boardPosts
 const boardInk={}
 let board
@@ -610,7 +612,7 @@ function caveCommand(p,action){
   }
   if(tile==='E')caveRuns.delete(p)
 }
-const {flightArea,orchardRadius,canLandBee,honeyMeter,atHive,hiveBase,meadow,flowerGrowth,nectarCapacity}=require('./world')
+const {orchardRadius,canLandBee,honeyMeter,atHive,hiveBase,meadow,flowerGrowth,nectarCapacity}=require('./world')
 const beds=meadow(),pickedBeds=new Map()
 let honey=0
 function nearestFlower(p){
@@ -702,69 +704,6 @@ function turnAtHive(p,yaw){
   p.bee=true
   p.walk=0
   p.body.x=[p.body.x[0],210,p.body.x[2]]
-}
-function easeFlightEdge(body,target,x,y,z){
-  const {radius,turnWidth,ceiling,climbZone}=flightArea
-  const smooth=t=>t<=0?0:t>=1?1:t*t*(3-2*t)
-  if(target[1]<0)target[1]*=smooth((y-ceiling)/climbZone)
-  const distance=Math.hypot(x-270,z-425)
-  if(distance<=radius-turnWidth)return target
-  const nx=(x-270)/distance,nz=(z-425)/distance
-  const outward=target[0]*nx+target[2]*nz
-  if(outward<.001)return target
-  // Turn the flight frame with the thrust. A held direction then follows
-  // one continuous arc instead of alternating sides on a head-on approach.
-  const side=target[2]*nx-target[0]*nz
-  const turn=smooth((distance-radius+turnWidth)/turnWidth)
-  const angle=(side<0?-1:1)*Math.min(.21*turn,Math.atan2(outward,Math.abs(side))+.06)
-  const c=Math.cos(angle),s=Math.sin(angle)
-  const rotate=([u,h,v])=>[u*c-v*s,h,u*s+v*c]
-  body.forward=rotate(body.forward)
-  return rotate(target)
-}
-function beeStep(p,now){
-  // Velocity is in world units per 90 ms tick, independent of camera turns.
-  const powered=p.walk>now
-  if(!powered&&!p.airVelocity)return
-  const [f,r]=powered?p.drive:[0,0],[a,,b]=p.body.forward
-  const [yaw,pitch]=p.look||[0,0]
-  const [x,y,z]=p.body.x
-  const forward=f*Math.cos(yaw)+r*Math.sin(yaw)
-  const vertical=forward*Math.sin(pitch)
-  // At a height limit, redirect steep forward input along the surface.
-  // Otherwise the chase camera can face ahead while all thrust points into the ground.
-  const gap=vertical>0?flightArea.floor-y:y-flightArea.ceiling
-  const glide=Math.max(0,1-Math.max(0,gap)/45)*.65
-  const shorten=forward*(1-Math.max(Math.cos(pitch),glide))
-  const u=f-shorten*Math.cos(yaw),v=r-shorten*Math.sin(yaw)
-  const load=(p.nectar||0)/nectarCapacity
-  const speed=22-4*load
-  // Positive Y points down. A full bee can still hover without input.
-  const thrust=[speed*(a*u-b*v),vertical*(vertical<0?20-9*load:20+2*load),speed*(b*u+a*v)]
-  if(p.course){
-    const {index}=p.course
-    const gate=beeCourse.gates[index]
-    const lap=index>=beeCourse.lapStart&&index<=beeCourse.lapEnd
-    const factor=lap ? .42 : gate.vertical<=41 ? .52 : .79
-    for(let i=0;i<3;i++)thrust[i]*=factor
-  }
-  const target=easeFlightEdge(p.body,thrust,x,y,z)
-  const previous=p.airVelocity||[0,0,0]
-  const response=powered ? .42-.18*load : (p.bloom!=null ? .68 : .52)-.23*load
-  const velocity=previous.map((value,i)=>value+(target[i]-value)*response)
-  if(!powered&&Math.hypot(...velocity)<.12){
-    delete p.airVelocity
-    return
-  }
-  const dx=x-270+velocity[0],dz=z-425+velocity[2]
-  const scale=Math.min(1,flightArea.radius/Math.hypot(dx,dz))
-  // Ease the descent over the last few wing lengths without braking forward flight.
-  const clearance=flightArea.floor-y
-  const descent=Math.min(velocity[1],Math.max(1,clearance*.48))
-  const next=[270+dx*scale,Math.max(flightArea.ceiling,Math.min(flightArea.floor,y+descent)),425+dz*scale]
-  // Discard blocked momentum at the ceiling, ground and orchard edge.
-  p.airVelocity=next.map((value,i)=>value-p.body.x[i])
-  p.body.x=next
 }
 function landBee(p){
   if(!canLandBee(p))return
@@ -957,6 +896,7 @@ function recentTracks(now){
   return snowTracks
 }
 wss.on('connection',(ws,req)=>{
+  ws.on('error',()=>ws.terminate())
   const p=worms.join(req,ws,players,leave)
   if(!p)return ws.close(4000)
   chess.bind(p,identity(req))
@@ -965,8 +905,22 @@ wss.on('connection',(ws,req)=>{
   sessions.set(boardToken,p)
   updateWeather()
   ws.on('close',()=>{sessions.delete(boardToken);updateWeather()})
-  ws.send(JSON.stringify({id,snowTracks:recentTracks(Date.now()),boardToken,boardPosts,boardInk}))
-  ws.on('message',data=>{if(players.get(id)===p)command(p,data.toString())})
+  const resume=p.bee&&p.beeTime&&Date.now()-p.beeTime<=beeFlight.windowMs+2000?p.beeTime:0
+  if(resume)resuming.set(p,Date.now()+900)
+  else if(p.bee)delete p.airVelocity
+  ws.send(JSON.stringify({id,resume,snowTracks:recentTracks(Date.now()),boardToken,boardPosts,boardInk}))
+  ws.on('message',data=>{
+    if(players.get(id)!==p)return
+    const input=data.toString()
+    if(input.startsWith('resumeFlight:')){
+      if(!resuming.delete(p))return
+      let samples
+      try{samples=JSON.parse(input.slice(13))}catch{return}
+      beeFlight.replay(p,samples,Date.now())
+      return
+    }
+    if(data.length<=256)command(p,input)
+  })
 })
 // Tree and ground use orchard coordinates. Inside a fruit each link follows
 // the previous occupied cell. Keep a single authoritative path for late joins.
@@ -1238,10 +1192,13 @@ function tick(){
       if(p.flower){
         if(forageTime>=p.flower.until)takeOff(p)
       }else{
-        const from=p.body.x
-        beeStep(p,forageTime)
-        if(p.course)beeCourse.advance(p,from,forageTime)
-        else forage(p,forageTime)
+        if(resuming.has(p)){
+          if(resuming.get(p)>forageTime)continue
+          resuming.delete(p)
+        }
+        const racing=!!p.course
+        beeFlight.step(p,forageTime)
+        if(!racing)forage(p,forageTime)
       }
       continue
     }
@@ -1311,7 +1268,7 @@ function tick(){
   const snapshots=[...players.values()].map(player=>{
     const {tailSpace,tailHead,links,...p}=player
     // A bee has no visible worm tail. Avoid shipping every hidden link each tick.
-    if(p.bee)return {...p,trail:[],links:[]}
+    if(p.bee)return {...p,resuming:resuming.has(player),trail:[],links:[]}
     if(p.hanging)p.launchVelocity=swings.get(player)?.velocity||[0,0,0]
     return {...p,trail:links.slice(0,5),links:links.map(v=>v.map(x=>Math.round(x*100)/100))}
   })
