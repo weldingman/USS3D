@@ -731,7 +731,11 @@ function beeStep(p,now){
   const [x,y,z]=p.body.x
   const forward=f*Math.cos(yaw)+r*Math.sin(yaw)
   const vertical=forward*Math.sin(pitch)
-  const shorten=forward*(1-Math.cos(pitch))
+  // At a height limit, redirect steep forward input along the surface.
+  // Otherwise the chase camera can face ahead while all thrust points into the ground.
+  const gap=vertical>0?flightArea.floor-y:y-flightArea.ceiling
+  const glide=Math.max(0,1-Math.max(0,gap)/45)*.65
+  const shorten=forward*(1-Math.max(Math.cos(pitch),glide))
   const u=f-shorten*Math.cos(yaw),v=r-shorten*Math.sin(yaw)
   const load=(p.nectar||0)/nectarCapacity
   const speed=22-4*load
@@ -920,7 +924,8 @@ function command(p,s){
     const [f,r]=s.slice(1).split(',').map(Number)
     const len=Math.max(1000,Math.hypot(f,r))
     p.drive=[f/len,r/len]
-    p.walk=Date.now()+260
+    // Allow brief gaps between flight input packets. Explicit stop remains immediate.
+    p.walk=Date.now()+(p.bee?550:260)
     return
   }
   if(apples[skin]?.detached)return

@@ -1,4 +1,5 @@
 const fs=require('node:fs')
+const {gates}=require('./bee-course')
 const {randomUUID}=require('node:crypto')
 
 function identity(req){
@@ -16,11 +17,13 @@ function snapshot(p){
   const {name,tree,score,length,id}=p
   const stable=p.apple<0&&!p.flight&&!p.falling&&p.body?.peel===undefined
   const saved={name,tree,score,length,id,crowned:p.crowned,ruby:p.ruby,sapphire:p.sapphire,emerald:p.emerald,diamond:p.diamond,node:stable?p.node:0,body:stable?p.body:null}
-  // Keep the flight form and cargo across reconnects, without resuming input or timers.
+  // Flight resumes at the same gate. Keep the original clock, never stale controls.
   if(p.courseBest)saved.courseBest=p.courseBest
   if(stable&&p.bee&&p.body?.ground){
     saved.bee=true
     saved.nectar=p.nectar
+    if(p.look)saved.look=p.look.slice()
+    if(p.course)saved.course={index:p.course.index,start:p.course.start}
   }
   if(stable&&!p.trailing&&p.tailSpace==='orchard'&&!p.path.length){
     saved.links=p.links
@@ -59,6 +62,9 @@ function storage(dir,changed=()=>{}){
     const player={id,name:'Uss '+(id+1),node:0,score:0,last:0}
     leave(player)
     if(saved)Object.assign(player,saved,{id,safeUntil:Date.now()+2000})
+    const run=player.course
+    if(run&&(!player.bee||!Number.isInteger(run.index)||!gates[run.index]||
+      !Number.isSafeInteger(run.start)||run.start>Date.now()))delete player.course
     const slot={player,ws,file}
     if(key)active.set(key,slot)
     players.set(id,player)

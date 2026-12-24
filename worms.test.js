@@ -109,3 +109,24 @@ test('reconnecting in flight preserves bee form and nectar without stale motion 
   assert.deepEqual(restored.body,p.body)
   assert.equal(restored.flower,undefined)
 })
+
+test('the next gate, running clock and camera survive live replacement and disk recovery',t=>{
+  const {join,restart}=setup(t),req=browser()
+  const {p}=join(req)
+  const course={index:42,start:Date.now()-42000}
+  Object.assign(p,{bee:true,course,look:[1.2,-.3],nectar:2,
+    body:{ground:true,x:[-145,-160,-145],n:[0,-1,0],forward:[0,0,-1]}})
+  const live=join(req)
+  assert.deepEqual(live.p.course,course)
+  assert.deepEqual(live.p.look,p.look)
+  live.ws.emit('close')
+  restart()
+  const restored=join(req).p
+  assert.deepEqual(restored.course,course)
+  assert.deepEqual(restored.body,p.body)
+  assert.deepEqual(restored.look,p.look)
+  assert.equal(restored.nectar,2)
+  command(restored,'course:quit')
+  restart()
+  assert.ok(!join(req).p.course)
+})

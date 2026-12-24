@@ -1187,5 +1187,33 @@ test('bee course gates render at both bridge approaches and along the full rally
   })`,context)
   assert.ok(counts.every(n=>n>0))
   listeners.keydown({code:'KeyF'})
+  assert.equal(vm.runInContext('actions.at(-1)',context),'course:start')
+  listeners.keydown({code:'KeyF'})
   assert.equal(vm.runInContext('actions.at(-1)',context),'course:quit')
+})
+
+test('reconnecting in a race retains steering only while the control is held',t=>{
+  t.after(()=>players.clear())
+  const {context,p,listeners,pulse}=setupControls()
+  Object.assign(p,{bee:true,id:0,course:{index:38,start:Date.now()-40000},
+    body:{ground:true,x:[140,120,145],forward:[0,0,-1],n:[0,-1,0]}})
+  context.setTimeout=fn=>{context.reconnect=fn}
+  context.packet=JSON.stringify({now:Date.now(),players:[p],ages:apples.map(()=>null),gone:apples.map(()=>[])})
+  const run=code=>vm.runInContext(code,context)
+  run('id=0;lookYaw=.75;lookPitch=-.35')
+  listeners.keydown({code:'KeyW',preventDefault(){}})
+  const close=()=>run('ws.readyState=3;ws.onclose({code:1006})')
+  const resume=()=>run('reconnect();ws.onmessage({data:JSON.stringify({id:0})});ws.onmessage({data:packet})')
+  close()
+  p.walk=0
+  resume()
+  pulse()
+  assert.ok(p.walk>Date.now())
+  assert.ok(run('lookYaw===.75&&lookPitch===-.35&&me.course.index===38'))
+  close()
+  listeners.keyup({code:'KeyW'})
+  p.walk=0
+  resume()
+  pulse()
+  assert.equal(p.walk,0)
 })

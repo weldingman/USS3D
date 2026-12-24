@@ -366,7 +366,10 @@ function connect(){
       id=data.id
       snowTracks=data.snowTracks||[]
       if(cave){cave=null;caveOpen=false;updateViewButton()}
-      me=motion=climbBlend=null
+      // During a live reconnect retain the camera and physical key/stick state.
+      // Keyup, blur and touch release still clear controls while the socket is down.
+      if(!me?.bee)me=null
+      motion=climbBlend=null
       tails.clear()
       boardToken=data.boardToken
       lastLook=''
@@ -442,7 +445,7 @@ function connect(){
       }else if(changedGround||previous!==me.apple||oldSkin!==me.body?.peel){
         climbBlend=null
         stopWalking()
-        if(!me.flight)aimForward()
+        if(!me.flight)aimForward(previous===undefined)
         if(fromTrunk&&me.body?.ground){lookYaw=0;lookPitch=-.16}
       }
     }
@@ -545,14 +548,14 @@ function connect(){
     window.rallyUI?.close()
     window.chessTable?.close()
     closePaper()
-    stopWalking()
+    if(!me?.bee||e.code===4001)stopWalking()
     if(e.code===4001){
       el('status').textContent='Uss on teises aknas'
       me=null
       return
     }
     el('status').textContent=e.code===4000?'Puu täis':'Ühendan…'
-    setTimeout(connect,2000)
+    setTimeout(connect,me?.bee&&e.code!==4000?400:2000)
   }
 }
 connect()
@@ -697,15 +700,25 @@ function landOnGrass(){
 }
 grassButton.onclick=landOnGrass
 const courseButton=el('courseButton')
+let quitUntil=0
 function toggleCourse(){
   if(!fpv||!me?.bee||(!me.course&&!BeeCourse.near(me)))return
+  const now=performance.now()
+  if(me.course&&now>=quitUntil){
+    quitUntil=now+2500
+    updateBeeView()
+    return
+  }
+  quitUntil=0
   stopWalking()
   send(me.course?'course:quit':'course:start')
 }
 courseButton.onclick=toggleCourse
 function updateBeeView(){
   courseButton.hidden=!fpv||(!me?.course&&!BeeCourse.near(me))
-  courseButton.textContent=(touchUI?'':'F · ')+(me?.course?'Katkesta':'Alusta lendu')
+  if(!me?.course)quitUntil=0
+  const action=quitUntil>performance.now()?'Kinnita katkestus':'Katkesta'
+  courseButton.textContent=(touchUI?'':'F · ')+(me?.course?action:'Alusta lendu')
   grassButton.hidden=!fpv||!!me?.course||!World.canLandBee(me)
   beeViewButton.hidden=!fpv||!me?.bee
   beeViewButton.textContent=(touchUI?'':'V · ')+(chaseBee?'Silmavaade':'Jälitusvaade')
@@ -1743,8 +1756,13 @@ function exits(){
   })
   return []
 }
-function aimForward(){
+function aimForward(restore=false){
   if(!me)return
+  if(restore&&me.bee&&me.look){
+    lookYaw=me.look[0]
+    lookPitch=me.look[1]
+    return
+  }
   if(me.apple<0){
     lookYaw=0;lookPitch=me.body?.peel!==undefined?1.19:.22
     if(me.body?.ground){
@@ -2031,6 +2049,7 @@ function drawCourseGuide(ctx,camera,screen,lens,frameTime){
 }
 
 function flightHint(player){
+  if(player.course&&quitUntil>performance.now())return touchUI?'Katkestamiseks vajuta uuesti':'Katkestamiseks vajuta uuesti F'
   if(player.course)return BeeCourse.gates[player.course.index].label
   if(BeeCourse.near(player))return touchUI?'Lennurada · Alusta lendu':'F · Alusta lennurada'
   const [x,y,z]=player.body.x

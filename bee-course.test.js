@@ -75,3 +75,40 @@ test('normal movement commands complete every gate with empty and full cargo',t=
     assert.ok(p.bee&&!p.course)
   }
 })
+
+test('steep input at both altitude limits still moves forward during a race',t=>{
+  t.after(()=>players.clear())
+  const {flightArea}=require('./world')
+  for(const [y,pitch] of [[flightArea.floor,1.5708],[flightArea.ceiling,-1.5708]]){
+    const p=pilot()
+    players.set(0,p)
+    command(p,'course:start')
+    p.body.x=[270,y,425]
+    command(p,'look:0,'+pitch)
+    for(let i=0;i<8;i++){command(p,'m1000,0');tick()}
+    assert.equal(p.body.x[1],y)
+    assert.ok(p.body.x[2]<370)
+    assert.equal(p.course.index,0)
+  }
+})
+
+test('a short input delay does not kill thrust and a lost control still expires',t=>{
+  let now=Date.now()
+  t.mock.method(Date,'now',()=>now)
+  t.after(()=>players.clear())
+  const p=pilot()
+  players.set(0,p)
+  command(p,'course:start')
+  command(p,'m1000,0')
+  for(let i=0;i<5;i++){
+    now+=90
+    const speed=Math.hypot(...(p.airVelocity||[]))
+    tick()
+    assert.ok(Math.hypot(...p.airVelocity)>speed)
+  }
+  now+=200
+  const speed=Math.hypot(...p.airVelocity)
+  tick()
+  assert.ok(Math.hypot(...p.airVelocity)<speed)
+  assert.ok(p.course)
+})
