@@ -33,7 +33,9 @@ const BeeFlight=((world,beeCourse)=>{
     // At a height limit, redirect steep forward input along the surface.
     // Otherwise the chase camera can face ahead while all thrust points into the ground.
     const gap=vertical>0?flightArea.floor-y:y-flightArea.ceiling
-    const glide=Math.max(0,1-Math.max(0,gap)/45)*.65
+    // Keep steep descents on target until the last wing length above the grass.
+    const transition=vertical>0?8:45
+    const glide=Math.max(0,1-Math.max(0,gap)/transition)*.65
     const shorten=forward*(1-Math.max(Math.cos(pitch),glide))
     const u=f-shorten*Math.cos(yaw),v=r-shorten*Math.sin(yaw)
     const load=(p.nectar||0)/nectarCapacity

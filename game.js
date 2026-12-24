@@ -2147,16 +2147,20 @@ function flightHint(player){
 }
 function beeChaseCamera(base,now){
   // Limit only the camera pitch. Flight input still uses the full look angle.
-  // Raise the trailing camera near the grass, even when looking straight up.
+  // Settle behind the bee at grass height instead of swinging overhead on descent.
+  const t=Math.max(0,Math.min(1,(base[1]-270)/(World.flightArea.floor-270)))
+  const skim=t*t*(3-2*t)
   const minPitch=Math.max(-.36,-.28-(World.flightArea.floor-base[1])*.01)
   let pitch=Math.max(minPitch,Math.min(1.32,lookPitch+.16))
+  pitch+=(Math.max(-.12,Math.min(.11,lookPitch+.035))-pitch)*skim
   const approach=World.bridges.reduce((weight,b)=>{
     const distance=Math.hypot(base[0]-b.x,base[2]-b.z)
     return Math.max(weight,Math.min(1,Math.max(0,(220-distance)/80)))
   },0)*Math.min(1,Math.max(0,(base[1]-252)/12))
   pitch+=(Math.max(-.14,Math.min(.18,pitch))-pitch)*approach
   const axes=bankBeeCamera(surfaceAxes(me.body,lookYaw,pitch),now)
-  const eye=base.map((v,i)=>v-86*axes[2][i]-24*axes[1][i])
+  const distanceBack=86-24*skim,lift=24-13*skim
+  const eye=base.map((v,i)=>v-distanceBack*axes[2][i]-lift*axes[1][i])
   // Follow the bee below the bridge deck instead of looking through the planks.
   if(approach){
     for(const bridge of World.bridges){
@@ -2196,7 +2200,8 @@ function drawFPV(){
   }else if(me.bee&&!me.flower&&!me.comb){
     const load=(me.nectar||0)/World.nectarCapacity
     const hover=1-Math.min(1,Math.hypot(...(me.airVelocity||[]))/20)
-    eye[1]=base[1]-2+hover*(1-.4*load)*Math.sin(frameTime*.0045)
+    const low=Math.max(0,Math.min(1,(base[1]-270)/(World.flightArea.floor-270)))
+    eye[1]=base[1]-2+low+hover*(1-.4*load)*Math.sin(frameTime*.0045)
   }
   if(!tree){
     // Leave room for the crown of the head below the first-person camera.
