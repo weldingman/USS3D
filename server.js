@@ -56,6 +56,7 @@ function leave(p,fall=false){
   delete p.comb
   delete p.flower
   delete p.bloom
+  delete p.airVelocity
   delete p.bee
   delete p.nectar
   delete p.spin
@@ -643,6 +644,7 @@ function flowerCommand(p,s,now){
   if(!game){
     const target=nearestFlower(p)
     if(!target||s!=='flower:'+target.bed)return
+    delete p.airVelocity
     p.body.x=target.point
     p.walk=0
     delete p.bloom
@@ -680,6 +682,7 @@ function forage(p,now){
   if(p.nectar&&z>=hz&&Math.hypot(x-hx,y-(hy-20),z-(hz+28))<=55){
     p.walk=0
     delete p.bloom
+    delete p.airVelocity
     p.body.x=[hx,hy-20,hz+28]
     p.comb={start:now,hits:0}
     return
@@ -697,18 +700,34 @@ function turnAtHive(p,yaw){
   p.walk=0
   p.body.x=[p.body.x[0],210,p.body.x[2]]
 }
-function beeStep(p){
-  if(!(p.walk>Date.now()))return
-  const [f,r]=p.drive,[a,,b]=p.body.forward
+function beeStep(p,now){
+  // Velocity is in world units per 90 ms tick, independent of camera turns.
+  const powered=p.walk>now
+  if(!powered&&!p.airVelocity)return
+  const [f,r]=powered?p.drive:[0,0],[a,,b]=p.body.forward
   const [yaw,pitch]=p.look||[0,0]
   const [x,y,z]=p.body.x
   const forward=f*Math.cos(yaw)+r*Math.sin(yaw)
-  const rise=forward*Math.sin(pitch)
+  const vertical=forward*Math.sin(pitch)
   const shorten=forward*(1-Math.cos(pitch))
   const u=f-shorten*Math.cos(yaw),v=r-shorten*Math.sin(yaw)
-  const dx=x-270+22*(a*u-b*v),dz=z-425+22*(b*u+a*v)
+  const load=(p.nectar||0)/nectarCapacity
+  const speed=22-4*load
+  // Positive Y points down. A full bee can still hover without input.
+  const target=[speed*(a*u-b*v),vertical*(vertical<0?20-9*load:20+2*load),speed*(b*u+a*v)]
+  const previous=p.airVelocity||[0,0,0]
+  const response=powered ? .42-.18*load : (p.bloom!=null ? .68 : .52)-.23*load
+  const velocity=previous.map((value,i)=>value+(target[i]-value)*response)
+  if(!powered&&Math.hypot(...velocity)<.12){
+    delete p.airVelocity
+    return
+  }
+  const dx=x-270+velocity[0],dz=z-425+velocity[2]
   const scale=Math.min(1,1050/Math.hypot(dx,dz))
-  p.body.x=[270+dx*scale,Math.max(-480,Math.min(270,y+22*rise)),425+dz*scale]
+  const next=[270+dx*scale,Math.max(-480,Math.min(270,y+velocity[1])),425+dz*scale]
+  // Discard blocked momentum at the ceiling, ground and orchard edge.
+  p.airVelocity=next.map((value,i)=>value-p.body.x[i])
+  p.body.x=next
 }
 function landBee(p){
   const [x,,z]=p.body.x
@@ -717,6 +736,7 @@ function landBee(p){
   delete p.comb
   delete p.flower
   delete p.bloom
+  delete p.airVelocity
   delete p.bee
   delete p.nectar
   delete p.tailSpace
@@ -1179,7 +1199,7 @@ function tick(){
       if(p.flower){
         if(forageTime>=p.flower.until)takeOff(p)
       }else{
-        beeStep(p)
+        beeStep(p,forageTime)
         forage(p,forageTime)
       }
       continue

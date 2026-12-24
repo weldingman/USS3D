@@ -1023,3 +1023,22 @@ test('honey game accepts the displayed meter frame by space or touch and blocks 
   vm.runInContext('meterFrame=1210;pressComb()',context)
   assert.equal(vm.runInContext('actions.join(",")',context),'comb:100:1210,comb:100:1210')
 })
+
+test('bee bank eases into a turn without changing aim and levels in hover',()=>{
+  const {context}=setupControls()
+  const [angle,aim,level]=vm.runInContext(`
+    (()=>{
+      me.airVelocity=[-18,0,0]
+      const axes=basis(0,0)
+      const tilted=bankBeeCamera(axes,100)
+      const angle=beeBank
+      delete me.airVelocity
+      for(let i=1;i<=20;i++)bankBeeCamera(axes,100+i*50)
+      return [angle,tilted[2],beeBank]
+    })()
+  `,context)
+  assert.ok(angle>0&&angle<.085)
+  assert.equal(aim[2],-1)
+  assert.ok(Math.abs(level)<.001)
+  players.clear()
+})

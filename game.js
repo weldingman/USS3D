@@ -1825,6 +1825,21 @@ function stepFPV(index){
 
   lastMove=millis()
 }
+let beeBank=0,lastBeeFrame=0
+function bankBeeCamera(axes,now){
+  const [right,down,forward]=axes
+  const velocity=me.airVelocity||[0,0,0]
+  // Bank into a turn while momentum still carries the bee sideways.
+  const slip=dot3(velocity,right)
+  const [f,r]=me.walk&&me.drive?me.drive:[0,0]
+  const strafe=r*Math.cos(lookYaw)-f*Math.sin(lookYaw)
+  const target=Math.max(-.085,Math.min(.085,strafe*.16-slip*.007))
+  const elapsed=now-lastBeeFrame
+  lastBeeFrame=now
+  if(elapsed>350)beeBank=0
+  beeBank+=(target-beeBank)*(1-Math.exp(-elapsed/145))
+  return [mixDir(right,down,-beeBank),mixDir(down,right,beeBank),forward]
+}
 function drawFPV(){
   const tree=me.apple<0
   if(!treeMesh.length)makeTree()
@@ -1839,9 +1854,15 @@ function drawFPV(){
   let axes=tree?surfaceAxes():basis()
   const focus=tree?null:selectExit(axes[2])
   const frameTime=performance.now()
+  if(me.bee)axes=bankBeeCamera(axes,frameTime)
   const base=cameraLocation(frameTime)
   const skin=me.body?.peel
   let eye=tree?add3(skin===undefined&&!me.body.ground?sway(base):base,(motion?.normal||me.body.n).map(v=>v*(me.body.ground?28:skin!==undefined?16:14))):base
+  if(me.bee&&!me.flower&&!me.comb){
+    const load=(me.nectar||0)/World.nectarCapacity
+    const hover=1-Math.min(1,Math.hypot(...(me.airVelocity||[]))/20)
+    eye[1]+=hover*(1-.4*load)*Math.sin(frameTime*.0045)
+  }
   if(!tree){
     // Leave room for the crown of the head below the first-person camera.
     eye=base.map((v,i)=>v-.35*axes[1][i]-.13*axes[2][i])
@@ -2107,7 +2128,10 @@ function drawFPV(){
   noStroke();fill('#091326df');rect(-124,height*.4-17,248,34,10)
   if(me.body?.ground&&!window.chessTable?.playing)orchardMap(axes)
   if(me.bee){
-    // Translucent wing tips at the edges of the first-person view.
+    // A heavier load and climbing both require a wider wing stroke.
+    const load=(me.nectar||0)/World.nectarCapacity
+    const climb=Math.max(0,-(me.airVelocity?.[1]||0)/20)
+    const strokeWidth=.25+.08*load+.06*climb
     ctx.save()
     ctx.fillStyle='rgba(202,239,255,.52)'
     ctx.strokeStyle='rgba(240,253,255,.8)'
@@ -2115,7 +2139,7 @@ function drawFPV(){
     for(const side of [-1,1]){
       ctx.beginPath()
       ctx.ellipse(side*width*.48,height*.29,width*.105,height*.038,
-        side*(.7+.25*Math.sin(frameTime*.047)),0,2*Math.PI)
+        side*(.7+strokeWidth*Math.sin(frameTime*.047))+beeBank,0,2*Math.PI)
       ctx.fill()
       ctx.stroke()
     }

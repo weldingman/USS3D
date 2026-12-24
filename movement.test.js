@@ -1106,12 +1106,59 @@ test('three full turns in front of the long hive unlock flight in either directi
     command(p,'m1000,0')
     tick()
     assert.ok(p.body.x[1]<height&&p.body.x[2]<815)
+    const peak=p.body.x[1]
     look(0,.7)
     tick()
-    assert.ok(Math.abs(p.body.x[1]-height)<.001)
+    assert.ok(p.body.x[1]>peak&&p.body.x[1]<height)
+    tick()
+    assert.ok(p.body.x[1]>height)
     command(p,'landBee')
     assert.ok(!p.bee)
     assert.equal(p.body.x[1],290)
     assert.equal(p.length,3)
   }
+})
+
+test('nectar slows acceleration and climbing, increases coasting and preserves hover',t=>{
+  t.after(()=>players.clear())
+  const {nectarCapacity}=require('./world')
+  const bees=[0,2,nectarCapacity].map((nectar,id)=>{
+    const p={node:0,id}
+    leave(p)
+    Object.assign(p,{nectar,bee:true,body:{ground:true,x:[270,100,425],forward:[0,0,-1],n:[0,-1,0]}})
+    players.set(id,p)
+    return p
+  })
+  const drive=(pitch,steps)=>{
+    for(let i=0;i<steps;i++){
+      for(const p of bees){
+        command(p,'look:0,'+pitch)
+        command(p,'m1000,0')
+      }
+      tick()
+    }
+  }
+  const [light,mid,full]=bees
+  drive(0,1)
+  assert.ok(light.body.x[2]<mid.body.x[2]&&mid.body.x[2]<full.body.x[2])
+  const first=-light.airVelocity[2]
+  drive(0,11)
+  assert.ok(-light.airVelocity[2]>first)
+  const start=bees.map(p=>p.body.x[2])
+  for(const p of bees)command(p,'stop')
+  for(let i=0;i<25;i++)tick()
+  const coast=bees.map((p,i)=>start[i]-p.body.x[2])
+  assert.ok(coast[2]>coast[1]&&coast[1]>coast[0]&&coast[0]>0)
+  assert.ok(bees.every(p=>!p.airVelocity&&p.body.x[1]===100))
+  drive(-1.57,8)
+  assert.ok(light.body.x[1]<mid.body.x[1]&&mid.body.x[1]<full.body.x[1])
+  drive(0,5)
+  command(full,'look:1.5708,0')
+  command(full,'m0,1000')
+  tick()
+  assert.ok(full.airVelocity[0]>0&&full.airVelocity[2]<0)
+  drive(1.57,45)
+  assert.ok(bees.every(p=>p.body.x[1]===270&&p.airVelocity[1]===0))
+  drive(-1.57,1)
+  assert.ok(bees.every(p=>p.body.x[1]<270))
 })
