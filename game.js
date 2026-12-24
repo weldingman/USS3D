@@ -647,13 +647,44 @@ const flowerBeds=[]
 const hives=[[0,6],[2,4]].map(([tree,node])=>({
   tree,anchor:mix3(joints[node],joints[node+1],.32)
 }))
+const longHive={tree:1,anchor:[190,230,-120]}
+hives.push(longHive)
+function hiveDoor(hive,origin){
+  return add3(hiveTop(hive,origin),hive===longHive?[0,40,28]:[0,33,22])
+}
+function drawLongHive(top,surface){
+  function box(x,y,z,w,h,d,front,side,lid){
+    const corners=[-1,1].flatMap(b=>[[-1,-1],[1,-1],[1,1],[-1,1]].map(
+      ([a,c])=>add3(top,[x+a*w/2,y+b*h/2,z+c*d/2])))
+    const face=(ids,color)=>surface(ids.map(i=>corners[i]),color)
+    face([0,1,2,3],lid)
+    face([7,6,5,4],side)
+    face([0,4,5,1],front)
+    face([2,6,7,3],front)
+    face([1,5,6,2],side)
+    face([3,7,4,0],side)
+  }
+  for(const x of [-46,46])for(const z of [-17,17])
+    box(x,52,z,9,16,9,'#89512e','#61391e','#b17a43')
+  for(let i=0;i<4;i++)
+    box(0,12+i*10,0,112,10,48,i%2?'#e59b36':'#ffc455','#b87329','#ffda86')
+  box(0,48,0,118,4,52,'#965225','#753d22','#c27c38')
+  box(0,4,0,126,8,60,'#347777','#245659','#69aaa1')
+  surface([[-16,37,25],[16,37,25],[16,43,25],[-16,43,25]].map(p=>add3(top,p)),'#301d14')
+  box(0,45,33,41,3,18,'#94522d','#713d22','#f7ca78')
+}
 function hiveTop(hive,origin){
+  if(hive===longHive)return add3(delta3(grove[hive.tree],origin),hive.anchor)
   return add3(delta3(grove[hive.tree],origin),sway(hive.anchor))
 }
 function drawHives(origin,visible,surface,onlyTree){
   for(const hive of hives){
     if(onlyTree!==undefined&&hive.tree!==onlyTree)continue
     const top=hiveTop(hive,origin)
+    if(hive===longHive){
+      if(visible(add3(top,[0,30,0]),78))drawLongHive(top,surface)
+      continue
+    }
     if(!visible(add3(top,[0,31,0]),34))continue
     const ring=(y,r)=>Array.from({length:12},(_,i)=>
       add3(top,[r*Math.cos(i*Math.PI/6),y,r*Math.sin(i*Math.PI/6)]))
@@ -686,6 +717,7 @@ function hiveFlight(flowers,time,phase,door){
 }
 function meadowBeds(){
   const hash=n=>{const x=Math.sin(87.71*n+2.3)*43758.54;return x-Math.floor(x)}
+  const [hx,,hz]=hiveTop(longHive,[0,0,0])
   for(let i=0;i<620;i++){
     const x=270+(hash(i*7)-.5)*2100,z=425+(hash(i*7+1)-.5)*2100
     if(Math.hypot(x-270,z-425)>1030)continue
@@ -693,6 +725,7 @@ function meadowBeds(){
     if([World.rallyIsland,World.noticeBoard,World.chessBoard].some(([a,,b])=>Math.hypot(x-a,z-b)<170))continue
     const channel=World.channelAt(x)
     if(channel&&Math.abs(z-channel.center)<channel.width+48)continue
+    if(Math.abs(x-hx)<90&&Math.abs(z-hz)<70)continue
     flowerBeds.push({x,z,birth:.26+.46*hash(i*7+2),phase:hash(i*7+3)*6.28,
       color:['#fff9df','#ffbb42','#ff79a7','#b59aff','#f95452'][i%5]})
   }
@@ -790,7 +823,7 @@ function drawFlowers(origin,eye,visible,paintFace,time){
       if(flowers)flowers.push({point:petal(0,0,1.8),bloom})
     }
     if(flowers?.length){
-      const door=bed.hive&&add3(hiveTop(bed.hive,origin),[0,33,22])
+      const door=bed.hive&&hiveDoor(bed.hive,origin)
       drawBee(flowers,time,bed.departure??bed.phase,paintFace,door,visible)
     }
   }

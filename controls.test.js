@@ -657,7 +657,7 @@ test('bees visit open flowers, lift off and land on the next blossom',t=>{
   assert.deepEqual([...end],[20,-1.9,5])
 })
 
-test('each hanging hive has visitors that pause at its entrance and return to flowers',t=>{
+test('each hive has visitors that pause at its entrance and return to flowers',t=>{
   const {context}=setupControls()
   t.after(()=>{players.clear();require('./world').setThaw(0)})
   const result=vm.runInContext(`(()=>{
@@ -665,19 +665,19 @@ test('each hanging hive has visitors that pause at its entrance and return to fl
     World.setThaw(1)
     return hives.map(hive=>{
       const origin=grove[hive.tree],top=hiveTop(hive,origin)
-      const door=add3(top,[0,33,22])
+      const door=hiveDoor(hive,origin)
       const bed=flowerBeds.find(b=>b.hive===hive)
       const flowers=[{point:[0,270,0],bloom:1}]
       const visit=t=>hiveFlight(flowers,t-bed.departure,bed.departure,door)
       let entrances=0,wings=0
-      const visible=p=>Math.hypot(...delta3(p,door))<30
+      const visible=(p,r=0)=>Math.hypot(...delta3(p,door))<30+r
       drawHives(origin,visible,(_,color)=>{if(color==='#301d14')entrances++})
       drawFlowers(origin,door,visible,(_,color)=>{if(color==='#def7ff')wings++},18-bed.departure)
       return [entrances,wings,...[17,19].map(t=>Math.hypot(...delta3(visit(t),door))),
         Math.hypot(...delta3(visit(24),beeFlight(flowers,0,0)))]
     })
   })()`,context)
-  assert.equal(result.length,2)
+  assert.equal(result.length,3)
   for(const [entrances,wings,...errors] of result){
     assert.equal(entrances,1)
     assert.ok(wings>=2)
