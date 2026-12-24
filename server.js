@@ -62,6 +62,7 @@ function leave(p,fall=false){
   delete p.flower
   delete p.bloom
   delete p.airVelocity
+  delete p.stunt
   delete p.bee
   delete p.nectar
   delete p.spin
@@ -712,6 +713,7 @@ function landBee(p){
   delete p.flower
   delete p.bloom
   delete p.airVelocity
+  delete p.stunt
   delete p.bee
   delete p.nectar
   delete p.tailSpace
@@ -743,6 +745,8 @@ function command(p,s){
   if(inFlight(p.body?.peel??p.apple))return
   if(p.flight||p.falling&&p.body?.ground)return
   if(p.bee){
+    if(s.startsWith('stunt:'))return beeFlight.stunt(p,s.slice(6))
+    if(p.stunt&&(s==='landBee'||s.startsWith('flower:')||s==='course:start'))return
     if(s.startsWith('course:'))return beeCourse.command(p,s,Date.now())
     if(p.course&&(s==='landBee'||s.startsWith('flower:')))return
     if(p.comb)return combCommand(p,s,Date.now())
@@ -1198,7 +1202,7 @@ function tick(){
         }
         const racing=!!p.course
         beeFlight.step(p,forageTime)
-        if(!racing)forage(p,forageTime)
+        if(!racing&&!p.stunt)forage(p,forageTime)
       }
       continue
     }

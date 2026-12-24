@@ -1348,3 +1348,35 @@ test('chase camera settles close to the grass even during a steep descent',t=>{
   })()`,context)
   assert.ok(heights.every(height=>height>=6&&height<25))
 })
+
+test('bee stunt keys roll both ways and fly a closed vertical loop',t=>{
+  t.after(()=>players.clear())
+  const {p,listeners,context}=setupControls()
+  const flight=require('./bee-flight')
+  p.bee=true
+  p.body={x:[0,280,0],n:[0,-1,0],forward:[0,0,-1],ground:true}
+  p.walk=0
+  p.look=[Math.PI/2,0]
+  const step=()=>flight.step(p,(p.beeTime||0)+90)
+  for(const [code,sign] of [['KeyQ',-1],['KeyE',1]]){
+    listeners.keydown({code})
+    for(let i=0;i<8;i++)step()
+    assert.equal(vm.runInContext('stuntAngle(me,0)',context),sign*Math.PI)
+    for(let i=0;i<6;i++)step()
+    assert.ok(!p.stunt)
+  }
+  listeners.keydown({code:'KeyX'})
+  command(p,'stunt:left')
+  assert.equal(p.stunt.kind,'loop')
+  for(let i=1;i<=24;i++){
+    step()
+    if(i===6)assert.ok(p.body.x[0]>60)
+    if(i===12)assert.ok(p.body.x[1]<150)
+    if(i===18)assert.ok(p.body.x[0]<-60)
+  }
+  assert.deepEqual(p.body.x,[0,280,0])
+  assert.ok(!p.stunt)
+  p.body.x[1]=require('./world').flightArea.ceiling
+  command(p,'stunt:loop')
+  assert.ok(!p.stunt)
+})

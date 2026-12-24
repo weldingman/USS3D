@@ -68,9 +68,35 @@ const BeeFlight=((world,beeCourse)=>{
     p.body.x=next
   }
 
+  function stunt(p,kind){
+    if(!p.bee||p.flower||p.comb||p.stunt||!['left','right','loop'].includes(kind))return
+    const trick={kind,tick:0,total:kind==='loop'?24:14}
+    if(kind==='loop'){
+      const [x,y,z]=p.body.x
+      const yaw=p.look?.[0]||0,[a,,b]=p.body.forward
+      const c=Math.cos(yaw),s=Math.sin(yaw)
+      const dx=a*c-b*s,dz=b*c+a*s
+      const radius=Math.min((72-16*(p.nectar||0)/nectarCapacity)*(p.course ? .45 : 1),
+        (y-flightArea.ceiling)/2)
+      if(radius<20||[-radius,radius].some(d=>Math.hypot(x+d*dx-270,z+d*dz-425)>flightArea.radius))return
+      Object.assign(trick,{origin:[x,y,z],yaw,dx,dz,radius})
+    }
+    delete p.bloom
+    p.stunt=trick
+  }
   function step(p,now){
     const from=p.body.x
-    beeStep(p,now)
+    const trick=p.stunt
+    if(trick)trick.tick++
+    if(trick?.kind==='loop'){
+      const {origin:[x,y,z],dx,dz,radius,tick,total}=trick
+      const angle=2*Math.PI*tick/total
+      const distance=radius*Math.sin(angle)
+      const next=tick===total?trick.origin.slice():[x+dx*distance,y-radius*(1-Math.cos(angle)),z+dz*distance]
+      p.airVelocity=next.map((v,i)=>v-from[i])
+      p.body.x=next
+    }else beeStep(p,now)
+    if(trick&&trick.tick>=trick.total)delete p.stunt
     if(p.course)beeCourse.advance(p,from,now)
     p.beeTime=now
   }
@@ -91,6 +117,6 @@ const BeeFlight=((world,beeCourse)=>{
     for(const sample of samples)apply(p,sample,p.beeTime+tickMs)
     p.walk=0
   }
-  return {step,apply,replay,tickMs,maxSteps,windowMs}
+  return {stunt,step,apply,replay,tickMs,maxSteps,windowMs}
 })(typeof module!=='undefined'?require('./world'):World,typeof module!=='undefined'?require('./bee-course'):BeeCourse)
 if(typeof module!=='undefined')module.exports=BeeFlight

@@ -580,6 +580,7 @@ function connect(){
       if(me.course)el('hint').textContent='Lenda läbi kuldse rõnga · Sinised näitavad järgmist lõiku'
       else if(BeeCourse.near(me))el('hint').textContent='Lennurada · '+BeeCourse.gates.length+' rõngast'+(me.courseBest?' · Rekord '+courseTime(me.courseBest):'')
       else if(!me.nectar)el('hint').textContent+=' · Lennurada on 1. puu lipuga tarus'
+      if(fpv&&!touchUI)el('hint').textContent+=' · Q/E täisroll · X surmasõlm'
     }else if(fpv&&World.atHive(me))el('hint').textContent='Tarus on '+(state.honey||0)+' ühikut mett · Mesilaseks saamiseks tee kolm täispööret'
   }
   ws.onclose=e=>{
@@ -673,6 +674,10 @@ window.addEventListener('keydown',e=>{
     if(!e.repeat)landOnGrass()
     return
   }
+  if(fpv&&me?.bee&&stuntKeys[e.code]){
+    if(!e.repeat)flyStunt(stuntKeys[e.code])
+    return
+  }
   if(fpv&&me?.bee&&e.code==='KeyV'){
     if(!e.repeat)toggleBeeView()
     return
@@ -730,6 +735,12 @@ function resetView(){
 el('reset').onclick=resetView
 el('reset').title='Eestvaade (R)'
 let chaseBee=false
+const stuntKeys={KeyQ:'left',KeyE:'right',KeyX:'loop'}
+const stuntButtons={left:el('rollLeft'),right:el('rollRight'),loop:el('loopBee')}
+function flyStunt(kind){
+  if(fpv&&me?.bee&&!me.flower&&!me.comb&&!me.stunt)send('stunt:'+kind)
+}
+for(const [kind,button] of Object.entries(stuntButtons))button.onclick=()=>flyStunt(kind)
 const beeViewButton=el('beeView')
 const grassButton=el('landGrass')
 grassButton.textContent=(touchUI?'':'G · ')+'Maandu murule'
@@ -755,6 +766,10 @@ function toggleCourse(){
 }
 courseButton.onclick=toggleCourse
 function updateBeeView(){
+  for(const button of Object.values(stuntButtons)){
+    button.hidden=!touchUI||!fpv||!me?.bee||!!me.flower||!!me.comb
+    button.disabled=!!me?.stunt
+  }
   courseButton.hidden=!fpv||(!me?.course&&!BeeCourse.near(me))
   if(!me?.course)quitUntil=0
   const action=quitUntil>performance.now()?'Kinnita katkestus':'Katkesta'
@@ -974,12 +989,23 @@ function drawBee(flowers,time,phase,surface,door,visible){
   const ahead=hiveFlight(flowers,time+.04,phase,door)
   beeModel([x,y,z],Math.atan2(ahead[2]-z,ahead[0]-x),time,phase,surface)
 }
+function stuntAngle(player,now){
+  const trick=player.stunt
+  if(!trick)return 0
+  const start=player===me&&flightGap?flightGap.start:state?.received
+  const fraction=Math.max(0,Math.min(1,(now-(start??now))/BeeFlight.tickMs))
+  const t=Math.max(0,trick.tick-1+fraction)/trick.total
+  return 2*Math.PI*(trick.kind==='loop'?t:(trick.kind==='left'?-1:1)*t*t*(3-2*t))
+}
 function drawPlayerBee(player,center,time,surface,heading=player.look?.[0]||0){
+  const loop=player.stunt?.kind==='loop'
+  const angle=stuntAngle(player,performance.now())
+  if(loop)heading=player.stunt.yaw
   const [dx,,dz]=surfaceAxes(player.body,heading,0,null)[2]
   const tilt=Math.max(-.87,Math.min(.87,(player.airVelocity?.[1]||0)*.045))
   const slip=dot3(player.airVelocity||[0,0,0],[-dz,0,dx])
   const roll=player===me?beeRoll:Math.max(-.8,Math.min(.8,-slip*.058))
-  beeModel(center,Math.atan2(dz,dx),time,player.id,surface,4,tilt,player,roll)
+  beeModel(center,Math.atan2(dz,dx),time,player.id,surface,4,loop?-angle:tilt,player,loop?0:roll+angle)
 }
 function beeModel([x,y,z],yaw,time,phase,surface,size=1,tilt=0,player,roll=0){
   const c=Math.cos(yaw),s=Math.sin(yaw)
@@ -2189,7 +2215,18 @@ function drawFPV(){
   const focus=tree?null:selectExit(axes[2])
   const frameTime=performance.now()
   const chasing=me.bee&&chaseBee
-  if(me.bee&&!chasing)axes=bankBeeCamera(axes,frameTime)
+  if(me.bee&&!chasing){
+    axes=bankBeeCamera(axes,frameTime)
+    const angle=stuntAngle(me,frameTime)
+    const [right,down,forward]=axes
+    if(me.stunt?.kind==='loop'){
+      // Align with the flight path through the inverted part of the loop.
+      const align=Math.min(1,angle,2*Math.PI-angle)
+      const delta=me.stunt.yaw-lookYaw
+      const yaw=lookYaw+align*Math.atan2(Math.sin(delta),Math.cos(delta))
+      axes=surfaceAxes(me.body,yaw,lookPitch*(1-align)-angle)
+    }else if(angle)axes=[mixDir(right,down,-angle),mixDir(down,right,angle),forward]
+  }
   const base=cameraLocation(frameTime)
   const skin=me.body?.peel
   let eye=tree?add3(skin===undefined&&!me.body.ground?sway(base):base,(motion?.normal||me.body.n).map(v=>v*(me.body.ground?28:skin!==undefined?16:14))):base
