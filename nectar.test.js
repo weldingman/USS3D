@@ -1,7 +1,7 @@
 const test=require('node:test')
 const assert=require('node:assert/strict')
 const {command,tick,players,leave,saveWorld,restoreWorld}=require('./server')
-const {meadow,setThaw,hiveBase,nectarCapacity}=require('./world')
+const {meadow,setThaw,hiveBase,hiveClearance,nectarCapacity}=require('./world')
 
 test('bees share blooming patches and turn their cargo into persistent honey only at the entrance',t=>{
   let now=Date.now()
@@ -69,23 +69,37 @@ test('bees share blooming patches and turn their cargo into persistent honey onl
   visit(isolated[nectarCapacity])
   assert.equal(p.bloom,undefined)
   assert.equal(p.nectar,nectarCapacity)
-  const [x,,z]=hiveBase
-  p.body.x=[x,270,z-28]
+  const [x,ground,z]=hiveBase
+  const doorY=ground-hiveClearance-10
+  for(const height of [1,2]){
+    p.body.x=[x,ground-height,z+95]
+    for(let i=0;i<14;i++){
+      command(p,'m1000,0')
+      tick()
+      assert.ok(!p.comb)
+      assert.equal(p.nectar,nectarCapacity)
+      assert.equal(p.body.x[1],ground-height)
+    }
+    assert.ok(p.body.x[2]<z-30)
+    command(p,'stop')
+    delete p.airVelocity
+  }
+  p.body.x=[x,doorY,z-28]
   tick()
   assert.equal(saveWorld().honey,0)
-  p.body.x=[x,270,z+28]
+  p.body.x=[x,doorY,z+28]
   tick()
   assert.equal(p.comb.hits,0)
   command(p,'landBee')
   command(p,'m1000,0')
   tick()
-  assert.deepEqual(p.body.x,[x,270,z+28])
+  assert.deepEqual(p.body.x,[x,doorY,z+28])
   assert.equal(saveWorld().honey,0)
   command(p,'comb:cancel')
   tick()
   assert.ok(!p.comb)
   assert.equal(p.nectar,nectarCapacity)
-  p.body.x=[x,270,z+28]
+  p.body.x=[x,doorY,z+28]
   tick()
   const press=ms=>{
     now=p.comb.start+ms

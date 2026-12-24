@@ -613,7 +613,7 @@ function caveCommand(p,action){
   }
   if(tile==='E')caveRuns.delete(p)
 }
-const {orchardRadius,canLandBee,honeyMeter,atHive,hiveBase,meadow,flowerGrowth,nectarCapacity}=require('./world')
+const {orchardRadius,canLandBee,honeyMeter,atHive,hiveBase,hiveClearance,meadow,flowerGrowth,nectarCapacity}=require('./world')
 const beds=meadow(),pickedBeds=new Map()
 let honey=0
 function nearestFlower(p){
@@ -685,11 +685,12 @@ function combCommand(p,s,now){
 function forage(p,now){
   const [x,y,z]=p.body.x
   const [hx,hy,hz]=hiveBase
-  if(p.nectar&&z>=hz&&Math.hypot(x-hx,y-(hy-20),z-(hz+28))<=55){
+  const doorY=hy-hiveClearance-10
+  if(p.nectar&&z>=hz&&Math.abs(y-doorY)<=10&&Math.hypot(x-hx,z-(hz+28))<=55){
     p.walk=0
     delete p.bloom
     delete p.airVelocity
-    p.body.x=[hx,hy-20,hz+28]
+    p.body.x=[hx,doorY,hz+28]
     p.comb={start:now,hits:0}
     return
   }

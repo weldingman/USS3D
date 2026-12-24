@@ -878,7 +878,7 @@ const flowerBeds=[]
 const hives=[[BeeCourse.hiveTree,BeeCourse.hiveNode],[2,4]].map(([tree,node])=>({
   tree,anchor:mix3(joints[node],joints[node+1],.32)
 }))
-const longHive={tree:1,anchor:delta3(add3(World.hiveBase,[0,-60,0]),grove[1])}
+const longHive={tree:1,anchor:delta3(add3(World.hiveBase,[0,-50-World.hiveClearance,0]),grove[1])}
 hives.push(longHive)
 function hiveDoor(hive,origin){
   return add3(hiveTop(hive,origin),hive===longHive?[0,40,28]:[0,33,22])
@@ -896,7 +896,7 @@ function drawLongHive(top,surface){
     face([3,7,4,0],side)
   }
   for(const x of [-46,46])for(const z of [-17,17])
-    box(x,52,z,9,16,9,'#89512e','#61391e','#b17a43')
+    box(x,50+World.hiveClearance/2,z,9,World.hiveClearance,9,'#89512e','#61391e','#b17a43')
   for(let i=0;i<4;i++)
     box(0,12+i*10,0,112,10,48,i%2?'#e59b36':'#ffc455','#b87329','#ffda86')
   box(0,48,0,118,4,52,'#965225','#753d22','#c27c38')
