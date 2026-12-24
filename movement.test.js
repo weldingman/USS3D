@@ -1161,9 +1161,9 @@ test('nectar slows acceleration and climbing, increases coasting and preserves h
   tick()
   assert.ok(full.airVelocity[0]>0&&full.airVelocity[2]<0)
   drive(1.57,45)
-  assert.ok(bees.every(p=>p.body.x[1]===289&&p.airVelocity[1]===0))
+  assert.ok(bees.every(p=>p.body.x[1]===289.75&&p.airVelocity[1]===0))
   drive(-1.57,1)
-  assert.ok(bees.every(p=>p.body.x[1]<289))
+  assert.ok(bees.every(p=>p.body.x[1]<289.75))
 })
 
 test('bees cross the walking boundary and bank continuously along the flight perimeter',t=>{
@@ -1227,7 +1227,7 @@ test('a loaded bee can skim the grass, hover and climb again without landing',t=
     assert.ok(p.body.x[1]<=flightArea.floor)
   }
   assert.equal(p.body.x[1],flightArea.floor)
-  assert.equal(290-p.body.x[1],1)
+  assert.equal(290-p.body.x[1],.25)
   const start=p.body.x[2]
   for(let i=0;i<5;i++){command(p,'m1000,0');tick()}
   assert.ok(p.body.x[2]>start+50)
@@ -1258,7 +1258,7 @@ test('steep descent reaches the grass without being deflected early, on and off 
       tick()
       if(high)assert.ok(Math.abs(p.body.x[2]-600)<.01)
     }
-    assert.equal(p.body.x[1],289)
+    assert.equal(p.body.x[1],289.75)
     assert.ok(p.body.x[2]<550)
     assert.ok(p.bee)
   }

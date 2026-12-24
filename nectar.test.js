@@ -1,7 +1,7 @@
 const test=require('node:test')
 const assert=require('node:assert/strict')
 const {command,tick,players,leave,saveWorld,restoreWorld}=require('./server')
-const {meadow,setThaw,hiveBase,hiveClearance,nectarCapacity}=require('./world')
+const {meadow,setThaw,hiveBase,nectarCapacity}=require('./world')
 
 test('bees share blooming patches and turn their cargo into persistent honey only at the entrance',t=>{
   let now=Date.now()
@@ -70,8 +70,8 @@ test('bees share blooming patches and turn their cargo into persistent honey onl
   assert.equal(p.bloom,undefined)
   assert.equal(p.nectar,nectarCapacity)
   const [x,ground,z]=hiveBase
-  const doorY=ground-hiveClearance-10
-  for(const height of [1,2]){
+  const doorY=ground-20
+  for(const height of [.25,1,2]){
     p.body.x=[x,ground-height,z+95]
     for(let i=0;i<14;i++){
       command(p,'m1000,0')

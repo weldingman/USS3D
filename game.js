@@ -878,7 +878,7 @@ const flowerBeds=[]
 const hives=[[BeeCourse.hiveTree,BeeCourse.hiveNode],[2,4]].map(([tree,node])=>({
   tree,anchor:mix3(joints[node],joints[node+1],.32)
 }))
-const longHive={tree:1,anchor:delta3(add3(World.hiveBase,[0,-50-World.hiveClearance,0]),grove[1])}
+const longHive={tree:1,anchor:delta3(add3(World.hiveBase,[0,-60,0]),grove[1])}
 hives.push(longHive)
 function hiveDoor(hive,origin){
   return add3(hiveTop(hive,origin),hive===longHive?[0,40,28]:[0,33,22])
@@ -896,7 +896,7 @@ function drawLongHive(top,surface){
     face([3,7,4,0],side)
   }
   for(const x of [-46,46])for(const z of [-17,17])
-    box(x,50+World.hiveClearance/2,z,9,World.hiveClearance,9,'#89512e','#61391e','#b17a43')
+    box(x,52,z,9,16,9,'#89512e','#61391e','#b17a43')
   for(let i=0;i<4;i++)
     box(0,12+i*10,0,112,10,48,i%2?'#e59b36':'#ffc455','#b87329','#ffda86')
   box(0,48,0,118,4,52,'#965225','#753d22','#c27c38')
@@ -1006,8 +1006,11 @@ function drawPlayerBee(player,center,time,surface,heading=player.look?.[0]||0){
   const slip=dot3(player.airVelocity||[0,0,0],[-dz,0,dx])
   const roll=player===me?beeRoll:Math.max(-.8,Math.min(.8,-slip*.058))
   // Near the grass the flight point represents clearance below the bee's belly.
-  const lift=7*Math.max(0,Math.min(1,((player.body.x?.[1]??center[1])-269)/20))
-  beeModel(add3(center,[0,-lift,0]),Math.atan2(dz,dx),time,player.id,surface,4,loop?-angle:tilt,player,loop?0:roll+angle)
+  const y=player===me&&fpv?center[1]:(player.body.x?.[1]??center[1])
+  const skim=grassSkim(y)
+  const size=4-3*skim
+  const lift=1.75*size*Math.max(0,Math.min(1,(y-269)/12))
+  beeModel(add3(center,[0,-lift,0]),Math.atan2(dz,dx),time,player.id,surface,size,loop?-angle:tilt,player,loop?0:roll+angle)
 }
 function beeModel([x,y,z],yaw,time,phase,surface,size=1,tilt=0,player,roll=0){
   const c=Math.cos(yaw),s=Math.sin(yaw)
@@ -2173,6 +2176,10 @@ function flightHint(player){
   if(distance>World.orchardRadius)return 'Maandumiseks naase aeda'
   return player.nectar>=World.nectarCapacity?'Vii nektar tarusse':'Mesilane · kõrgus '+Math.round(290-y)
 }
+function grassSkim(y){
+  const t=Math.max(0,Math.min(1,(y-277)/10))
+  return t*t*(3-2*t)
+}
 function beeChaseCamera(base,now){
   // Limit only the camera pitch. Flight input still uses the full look angle.
   // Settle behind the bee at grass height instead of swinging overhead on descent.
@@ -2187,7 +2194,8 @@ function beeChaseCamera(base,now){
   },0)*Math.min(1,Math.max(0,(base[1]-252)/12))
   pitch+=(Math.max(-.14,Math.min(.18,pitch))-pitch)*approach
   const axes=bankBeeCamera(surfaceAxes(me.body,lookYaw,pitch),now)
-  const distanceBack=86-24*skim,lift=24-13*skim
+  const low=grassSkim(base[1])
+  const distanceBack=86-24*skim-38*low,lift=24-13*skim-6*low
   const eye=base.map((v,i)=>v-distanceBack*axes[2][i]-lift*axes[1][i])
   // Follow the bee below the bridge deck instead of looking through the planks.
   if(approach){
@@ -2240,7 +2248,7 @@ function drawFPV(){
     const load=(me.nectar||0)/World.nectarCapacity
     const hover=1-Math.min(1,Math.hypot(...(me.airVelocity||[]))/20)
     const low=Math.max(0,Math.min(1,(base[1]-270)/(World.flightArea.floor-270)))
-    eye[1]=base[1]-2+low+hover*(1-.4*load)*Math.sin(frameTime*.0045)
+    eye[1]=base[1]-2+1.5*low+hover*(1-low)*(1-.4*load)*Math.sin(frameTime*.0045)
   }
   if(!tree){
     // Leave room for the crown of the head below the first-person camera.

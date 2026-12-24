@@ -6,9 +6,9 @@ const World=(()=>{
     nodes.push([side*w*.48,y-18,z,tier],[side*w,y-61,z*2,nodes.length])
   }
   const grove=[[0,0,0],[0,0,850],[810,0,415]]
-  const hiveBase=[190,290,730],hiveClearance=34
+  const hiveBase=[190,290,730]
   const nectarCapacity=5
-  const flightArea={radius:1450,turnWidth:260,ceiling:-640,climbZone:150,floor:289}
+  const flightArea={radius:1450,turnWidth:260,ceiling:-640,climbZone:150,floor:289.75}
   const orchardRadius=1050
   function honeyMeter(game,now){
     const progress=Math.max(0,now-game.start)/(1800-game.hits*150)
@@ -383,6 +383,6 @@ const joints=nodes.map(([x,y,z],i)=>{
     if(tile==='*')run.gems.add(x+','+z)
     return tile
   }
-  return {flightArea,orchardRadius,canLandBee,honeyMeter,meadow,flowerGrowth,nectarCapacity,hiveBase,hiveClearance,atHive,chamber,falls,atCaveDoor,caveLevel,newCave,moveCave,setThaw,iceEdge,channelAt,weather,bridges,bridgeWidth,bridgeLength,bridgeHeight,bridgeAt,bankLimits,riverAt,riverSections,bottomLayer,fruitRock,launchPoint,flightStep,grove,rallyIsland,nearRally,chessBoard,nearChess,nearBoard,hedge,noticeBoard,anchors,core,groundY,flightTime,landingTime,fruitCenter,onPeel,pickBlock,joints,radii,attach,crawl,bark,nodes,ends,points,cells,key,shape,dirs,route}
+  return {flightArea,orchardRadius,canLandBee,honeyMeter,meadow,flowerGrowth,nectarCapacity,hiveBase,atHive,chamber,falls,atCaveDoor,caveLevel,newCave,moveCave,setThaw,iceEdge,channelAt,weather,bridges,bridgeWidth,bridgeLength,bridgeHeight,bridgeAt,bankLimits,riverAt,riverSections,bottomLayer,fruitRock,launchPoint,flightStep,grove,rallyIsland,nearRally,chessBoard,nearChess,nearBoard,hedge,noticeBoard,anchors,core,groundY,flightTime,landingTime,fruitCenter,onPeel,pickBlock,joints,radii,attach,crawl,bark,nodes,ends,points,cells,key,shape,dirs,route}
 })()
 if(typeof module!=='undefined')module.exports=World

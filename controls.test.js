@@ -1170,7 +1170,7 @@ test('low bee camera prediction and the chase camera stay above the grass',t=>{
   const {context}=setupControls()
   const [baseY,eyeY]=vm.runInContext(`(()=>{
     me.bee=true
-    me.body={ground:true,x:[0,289,0],n:[0,-1,0],forward:[0,0,-1]}
+    me.body={ground:true,x:[0,289.75,0],n:[0,-1,0],forward:[0,0,-1]}
     me.walk=1000
     held='KeyW'
     motion={from:[0,260,0],to:me.body.x,start:0,duration:90}
@@ -1178,8 +1178,8 @@ test('low bee camera prediction and the chase camera stay above the grass',t=>{
     const base=cameraLocation(135)
     return [base[1],beeChaseCamera(base,135).eye[1]]
   })()`,context)
-  assert.equal(baseY,289)
-  assert.ok(eyeY<285)
+  assert.equal(baseY,289.75)
+  assert.ok(eyeY<290)
 })
 
 test('bee course gates render at both bridge approaches and along the full rally lap',t=>{
@@ -1340,13 +1340,13 @@ test('chase camera settles close to the grass even during a steep descent',t=>{
   const {context}=setupControls()
   const heights=vm.runInContext(`(()=>{
     me.bee=true
-    me.body={ground:true,x:[420,289,600],n:[0,-1,0],forward:[0,0,-1]}
+    me.body={ground:true,x:[420,289.75,600],n:[0,-1,0],forward:[0,0,-1]}
     return [-Math.PI/2,0,Math.PI/2].map(pitch=>{
       lookPitch=pitch
       return 290-beeChaseCamera(me.body.x,1000).eye[1]
     })
   })()`,context)
-  assert.ok(heights.every(height=>height>=6&&height<25))
+  assert.ok(heights.every(height=>height>=3&&height<9))
 })
 
 test('bee stunt keys roll both ways and fly a closed vertical loop',t=>{
@@ -1379,4 +1379,20 @@ test('bee stunt keys roll both ways and fly a closed vertical loop',t=>{
   p.body.x[1]=require('./world').flightArea.ceiling
   command(p,'stunt:loop')
   assert.ok(!p.stunt)
+})
+
+test('level low flight fits between the original hive base and grass throughout a wingbeat',t=>{
+  t.after(()=>players.clear())
+  const {context}=setupControls()
+  const [top,bottom]=vm.runInContext(`(()=>{
+    const [x,,z]=World.hiveBase
+    me.bee=true
+    me.id=0
+    me.body={ground:true,x:[x,World.flightArea.floor,z],n:[0,-1,0],forward:[0,0,-1]}
+    const heights=[]
+    for(let i=0;i<32;i++)drawPlayerBee(me,me.body.x,i*Math.PI/752,
+      poly=>heights.push(...poly.map(point=>point[1])))
+    return [Math.min(...heights),Math.max(...heights)]
+  })()`,context)
+  assert.ok(top>280&&bottom<290&&bottom>289)
 })
