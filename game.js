@@ -530,8 +530,8 @@ function connect(){
     updateBeeView()
     if(me.bee){
       el('mode').textContent='MESILANE'
-      el('release').hidden=false
-      el('release').textContent=(touchUI?'':'Tühik · ')+(me.bloom!=null?'Maandu õiele':'Maandu murule')
+      el('release').hidden=!fpv||me.bloom==null
+      el('release').textContent=(touchUI?'':'Tühik · ')+'Maandu õiele'
       el('hint').textContent=me.nectar>=World.nectarCapacity?'Koorem täis · Lenda kaardil märgitud taru lennuava juurde':
         weather.thaw<=.35?'Õied avanevad lume sulades':'Lenda madalalt õie juurde ja vali „Maandu õiele“'
     }else if(fpv&&World.atHive(me))el('hint').textContent='Tarus on '+(state.honey||0)+' ühikut mett · Mesilaseks saamiseks tee kolm täispööret'
@@ -572,7 +572,10 @@ el('skin').onclick=()=>{
 }
 el('release').onclick=releaseSwing
 function releaseSwing(){
-  if(me?.bee){stopWalking();send(me.bloom!=null?'flower:'+me.bloom:'landBee');return}
+  if(me?.bee){
+    if(fpv&&me.bloom!=null){stopWalking();send('flower:'+me.bloom)}
+    return
+  }
   if(!me?.hanging)return
   stopWalking()
   send('release')
@@ -614,6 +617,10 @@ window.addEventListener('keydown',e=>{
   if(e.code==='Space'&&(me?.bee||me?.hanging)){
     e.preventDefault()
     if(!e.repeat)releaseSwing()
+    return
+  }
+  if(fpv&&me?.bee&&e.code==='KeyG'){
+    if(!e.repeat)landOnGrass()
     return
   }
   if(fpv&&me?.bee&&e.code==='KeyV'){
@@ -674,7 +681,16 @@ el('reset').onclick=resetView
 el('reset').title='Eestvaade (R)'
 let chaseBee=false
 const beeViewButton=el('beeView')
+const grassButton=el('landGrass')
+grassButton.textContent=(touchUI?'':'G · ')+'Maandu murule'
+function landOnGrass(){
+  if(!fpv||!World.canLandBee(me))return
+  stopWalking()
+  send('landBee')
+}
+grassButton.onclick=landOnGrass
 function updateBeeView(){
+  grassButton.hidden=!fpv||!World.canLandBee(me)
   beeViewButton.hidden=!fpv||!me?.bee
   beeViewButton.textContent=(touchUI?'':'V · ')+(chaseBee?'Silmavaade':'Jälitusvaade')
 }
@@ -884,12 +900,16 @@ function drawBee(flowers,time,phase,surface,door,visible){
 function drawPlayerBee(player,center,time,surface,heading=player.look?.[0]||0){
   const [dx,,dz]=surfaceAxes(player.body,heading,0,null)[2]
   const tilt=Math.max(-.5,Math.min(.5,(player.airVelocity?.[1]||0)*.025))
-  beeModel(center,Math.atan2(dz,dx),time,player.id,surface,4,tilt,player)
+  const slip=dot3(player.airVelocity||[0,0,0],[-dz,0,dx])
+  const roll=player===me?beeRoll:Math.max(-.55,Math.min(.55,-slip*.039))
+  beeModel(center,Math.atan2(dz,dx),time,player.id,surface,4,tilt,player,roll)
 }
-function beeModel([x,y,z],yaw,time,phase,surface,size=1,tilt=0,player){
+function beeModel([x,y,z],yaw,time,phase,surface,size=1,tilt=0,player,roll=0){
   const c=Math.cos(yaw),s=Math.sin(yaw)
   const cosTilt=Math.cos(tilt),sinTilt=Math.sin(tilt)
-  const point=(u,h,v)=>{
+  const cosRoll=Math.cos(roll),sinRoll=Math.sin(roll)
+  const point=(u,vertical,side)=>{
+    const h=vertical*cosRoll+side*sinRoll,v=side*cosRoll-vertical*sinRoll
     const along=u*cosTilt-h*sinTilt
     return [x+size*(c*along-s*v),y+size*(u*sinTilt+h*cosTilt),z+size*(s*along+c*v)]
   }
@@ -1875,19 +1895,25 @@ function stepFPV(index){
 
   lastMove=millis()
 }
-let beeBank=0,lastBeeFrame=0
+let beeBank=0,beeRoll=0,lastBeeFrame=0,lastBeeYaw=0
 function bankBeeCamera(axes,now){
   const [right,down,forward]=axes
   const velocity=me.airVelocity||[0,0,0]
   // Bank into a turn while momentum still carries the bee sideways.
   const slip=dot3(velocity,right)
-  const [f,r]=me.walk&&me.drive?me.drive:[0,0]
+  const [f,r]=me.walk>state?.now&&me.drive?me.drive:[0,0]
   const strafe=r*Math.cos(lookYaw)-f*Math.sin(lookYaw)
-  const target=Math.max(-.085,Math.min(.085,strafe*.16-slip*.007))
   const elapsed=now-lastBeeFrame
+  const delta=lookYaw-lastBeeYaw
+  const turn=lastBeeFrame&&elapsed>0&&elapsed<350?Math.atan2(Math.sin(delta),Math.cos(delta))*1000/elapsed:0
+  lastBeeYaw=lookYaw
   lastBeeFrame=now
-  if(elapsed>350)beeBank=0
-  beeBank+=(target-beeBank)*(1-Math.exp(-elapsed/145))
+  if(elapsed>350)beeBank=beeRoll=0
+  const speed=Math.min(1,Math.hypot(velocity[0],velocity[2])/18)
+  const target=Math.max(-.55,Math.min(.55,turn*.11*speed+strafe*.58-slip*.035))
+  // Roll the body into the turn, letting the horizon follow more gently.
+  beeRoll+=(target-beeRoll)*(1-Math.exp(-elapsed/(155+12*(me.nectar||0))))
+  beeBank+=(beeRoll*.32-beeBank)*(1-Math.exp(-elapsed/95))
   return [mixDir(right,down,-beeBank),mixDir(down,right,beeBank),forward]
 }
 function beeChaseCamera(base,now){

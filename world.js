@@ -34,6 +34,12 @@ const World=(()=>{
     }
     return flowerBeds
   }
+  function canLandBee(p){
+    if(!p?.bee||p.flower||p.comb)return false
+    const [x,y,z]=p.body.x
+    return y>=260&&!riverAt(x,z)&&!grove.some(([a,,b])=>Math.hypot(x-a,z-b)<60)&&
+      ![hiveBase,noticeBoard,chessBoard,rallyIsland].some(([a,,b])=>Math.abs(x-a)<65&&Math.abs(z-b)<45)
+  }
   function atHive(p){
     if(!p?.body?.ground||p.apple>=0||p.flight||p.falling||p.bee)return false
     const [x,y,z]=p.body.x
@@ -375,6 +381,6 @@ const joints=nodes.map(([x,y,z],i)=>{
     if(tile==='*')run.gems.add(x+','+z)
     return tile
   }
-  return {honeyMeter,meadow,flowerGrowth,nectarCapacity,hiveBase,atHive,chamber,falls,atCaveDoor,caveLevel,newCave,moveCave,setThaw,iceEdge,channelAt,weather,bridges,bridgeWidth,bridgeLength,bridgeHeight,bridgeAt,bankLimits,riverAt,riverSections,bottomLayer,fruitRock,launchPoint,flightStep,grove,rallyIsland,nearRally,chessBoard,nearChess,nearBoard,hedge,noticeBoard,anchors,core,groundY,flightTime,landingTime,fruitCenter,onPeel,pickBlock,joints,radii,attach,crawl,bark,nodes,ends,points,cells,key,shape,dirs,route}
+  return {canLandBee,honeyMeter,meadow,flowerGrowth,nectarCapacity,hiveBase,atHive,chamber,falls,atCaveDoor,caveLevel,newCave,moveCave,setThaw,iceEdge,channelAt,weather,bridges,bridgeWidth,bridgeLength,bridgeHeight,bridgeAt,bankLimits,riverAt,riverSections,bottomLayer,fruitRock,launchPoint,flightStep,grove,rallyIsland,nearRally,chessBoard,nearChess,nearBoard,hedge,noticeBoard,anchors,core,groundY,flightTime,landingTime,fruitCenter,onPeel,pickBlock,joints,radii,attach,crawl,bark,nodes,ends,points,cells,key,shape,dirs,route}
 })()
 if(typeof module!=='undefined')module.exports=World

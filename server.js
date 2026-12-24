@@ -607,7 +607,7 @@ function caveCommand(p,action){
   }
   if(tile==='E')caveRuns.delete(p)
 }
-const {honeyMeter,atHive,hiveBase,meadow,flowerGrowth,nectarCapacity}=require('./world')
+const {canLandBee,honeyMeter,atHive,hiveBase,meadow,flowerGrowth,nectarCapacity}=require('./world')
 const beds=meadow(),pickedBeds=new Map()
 let honey=0
 function nearestFlower(p){
@@ -730,9 +730,8 @@ function beeStep(p,now){
   p.body.x=next
 }
 function landBee(p){
+  if(!canLandBee(p))return
   const [x,,z]=p.body.x
-  if(riverAt(x,z)||grove.some(([a,,b])=>Math.hypot(x-a,z-b)<60)||
-    [hiveBase,noticeBoard,chessBoard,rallyIsland].some(([a,,b])=>Math.abs(x-a)<65&&Math.abs(z-b)<45))return
   delete p.comb
   delete p.flower
   delete p.bloom

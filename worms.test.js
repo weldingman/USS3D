@@ -90,3 +90,22 @@ test('only the worm that reaches the unlocked crown keeps it after leaving and r
   assert.ok(!join(browser()).p.crowned)
   assert.equal(join(req).p.crowned,true)
 })
+
+test('reconnecting in flight preserves bee form and nectar without stale motion or minigames',t=>{
+  const {join,restart}=setup(t),req=browser()
+  const {p}=join(req)
+  Object.assign(p,{bee:true,nectar:4,airVelocity:[3,2,1],walk:Date.now()+500,
+    body:{ground:true,x:[150,65,880],n:[0,-1,0],forward:[0,0,-1]}})
+  const live=join(req).p
+  assert.ok(live.bee)
+  assert.equal(live.nectar,4)
+  assert.equal(live.airVelocity,undefined)
+  assert.equal(live.walk,0)
+  live.flower={until:Date.now()+10000}
+  restart()
+  const restored=join(req).p
+  assert.ok(restored.bee)
+  assert.equal(restored.nectar,4)
+  assert.deepEqual(restored.body,p.body)
+  assert.equal(restored.flower,undefined)
+})

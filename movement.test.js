@@ -1113,6 +1113,9 @@ test('three full turns in front of the long hive unlock flight in either directi
     tick()
     assert.ok(p.body.x[1]>height)
     command(p,'landBee')
+    assert.ok(p.bee,'cannot turn into a worm in midair')
+    p.body.x=[190,270,815]
+    command(p,'landBee')
     assert.ok(!p.bee)
     assert.equal(p.body.x[1],290)
     assert.equal(p.length,3)

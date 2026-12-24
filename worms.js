@@ -16,6 +16,11 @@ function snapshot(p){
   const {name,tree,score,length,id}=p
   const stable=p.apple<0&&!p.flight&&!p.falling&&p.body?.peel===undefined
   const saved={name,tree,score,length,id,crowned:p.crowned,ruby:p.ruby,sapphire:p.sapphire,emerald:p.emerald,diamond:p.diamond,node:stable?p.node:0,body:stable?p.body:null}
+  // Keep the flight form and cargo across reconnects, without resuming input or timers.
+  if(stable&&p.bee&&p.body?.ground){
+    saved.bee=true
+    saved.nectar=p.nectar
+  }
   if(stable&&!p.trailing&&p.tailSpace==='orchard'&&!p.path.length){
     saved.links=p.links
     saved.tailHead=p.tailHead

@@ -1102,3 +1102,47 @@ test('bee chase view switches by V and touch, keeps the bee framed and preserves
   run('fpv=false;updateBeeView()')
   assert.ok(run('beeViewButton.hidden'))
 })
+
+test('space cannot land a bee on grass and G only lands low over clear ground',t=>{
+  t.after(()=>players.clear())
+  const {context,listeners}=setupControls()
+  vm.runInContext(`
+    me.bee=true
+    me.body={ground:true,x:[190,80,815],forward:[0,0,-1],n:[0,-1,0]}
+    const actions=[]
+    send=s=>actions.push(s)
+  `,context)
+  const press=code=>listeners.keydown({code,preventDefault(){}})
+  press('KeyG')
+  press('Space')
+  vm.runInContext('me.body.x[1]=270',context)
+  press('Space')
+  assert.equal(vm.runInContext('actions.length',context),0)
+  press('KeyG')
+  assert.equal(vm.runInContext('actions.join(",")',context),'stop,landBee')
+})
+
+test('in flight the bee rolls into both turns more than the horizon and levels out',t=>{
+  t.after(()=>players.clear())
+  const {context}=setupControls()
+  const [right,bank,left,level]=vm.runInContext(`(()=>{
+    me.airVelocity=[0,0,-20]
+    bankBeeCamera(basis(),100)
+    for(let i=1;i<=10;i++){
+      lookYaw+=.05
+      bankBeeCamera(basis(),100+i*30)
+    }
+    const right=beeRoll,bank=beeBank
+    for(let i=1;i<=20;i++){
+      lookYaw-=.05
+      bankBeeCamera(basis(),400+i*30)
+    }
+    const left=beeRoll
+    delete me.airVelocity
+    for(let i=1;i<=50;i++)bankBeeCamera(basis(),1000+i*30)
+    return [right,bank,left,beeRoll]
+  })()`,context)
+  assert.ok(right>bank&&bank>0&&right<=.55)
+  assert.ok(left<0&&left>=-.55)
+  assert.ok(Math.abs(level)<.001)
+})
