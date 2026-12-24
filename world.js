@@ -6,20 +6,26 @@ const World=(()=>{
     nodes.push([side*w*.48,y-18,z,tier],[side*w,y-61,z*2,nodes.length])
   }
   const grove=[[0,0,0],[0,0,850],[810,0,415]]
+  const hiveBase=[190,290,730]
+  function atHive(p){
+    if(!p?.body?.ground||p.apple>=0||p.flight||p.falling||p.bee)return false
+    const [x,y,z]=p.body.x
+    return y===290&&Math.abs(x-hiveBase[0])<=75&&z>=hiveBase[2]+25&&z<=hiveBase[2]+145
+  }
   const noticeBoard=[270,290,1275]
   const rallyIsland=[270,290,-395]
   function nearRally(p){
-    return !!p?.body?.ground&&p.apple<0&&!p.flight&&!p.falling&&
+    return !p?.bee&&!!p?.body?.ground&&p.apple<0&&!p.flight&&!p.falling&&
       Math.hypot(...p.body.x.map((v,i)=>v-rallyIsland[i]))<=116
   }
   const chessBoard=[-470,290,425]
   function nearChess(p){
-    return !!p?.body?.ground&&p.apple<0&&!p.flight&&!p.falling&&
+    return !p?.bee&&!!p?.body?.ground&&p.apple<0&&!p.flight&&!p.falling&&
       Math.hypot(...p.body.x.map((v,i)=>v-chessBoard[i]))<=108
   }
   const hedge={radius:135,halfWidth:14}
   function nearBoard(p){
-    if(!p?.body?.ground||p.apple>=0||p.flight||p.falling)return false
+    if(p?.bee||!p?.body?.ground||p.apple>=0||p.flight||p.falling)return false
     const [x,y,z]=p.body.x
     return Math.hypot(x-noticeBoard[0],y-noticeBoard[1],z-noticeBoard[2])<=95
   }
@@ -320,7 +326,7 @@ const joints=nodes.map(([x,y,z],i)=>{
   ]
   const falls=[1396,290,425]
   function atCaveDoor(p){
-    if(p?.apple!==-1||!p.body?.ground||p.flight||p.falling)return false
+    if(p?.bee||p?.apple!==-1||!p.body?.ground||p.flight||p.falling)return false
     const [x,,z]=p.body.x
     return x>=falls[0]-104&&Math.abs(z-falls[2]-159)<29
   }
@@ -342,6 +348,6 @@ const joints=nodes.map(([x,y,z],i)=>{
     if(tile==='*')run.gems.add(x+','+z)
     return tile
   }
-  return {chamber,falls,atCaveDoor,caveLevel,newCave,moveCave,setThaw,iceEdge,channelAt,weather,bridges,bridgeWidth,bridgeLength,bridgeHeight,bridgeAt,bankLimits,riverAt,riverSections,bottomLayer,fruitRock,launchPoint,flightStep,grove,rallyIsland,nearRally,chessBoard,nearChess,nearBoard,hedge,noticeBoard,anchors,core,groundY,flightTime,landingTime,fruitCenter,onPeel,pickBlock,joints,radii,attach,crawl,bark,nodes,ends,points,cells,key,shape,dirs,route}
+  return {hiveBase,atHive,chamber,falls,atCaveDoor,caveLevel,newCave,moveCave,setThaw,iceEdge,channelAt,weather,bridges,bridgeWidth,bridgeLength,bridgeHeight,bridgeAt,bankLimits,riverAt,riverSections,bottomLayer,fruitRock,launchPoint,flightStep,grove,rallyIsland,nearRally,chessBoard,nearChess,nearBoard,hedge,noticeBoard,anchors,core,groundY,flightTime,landingTime,fruitCenter,onPeel,pickBlock,joints,radii,attach,crawl,bark,nodes,ends,points,cells,key,shape,dirs,route}
 })()
 if(typeof module!=='undefined')module.exports=World

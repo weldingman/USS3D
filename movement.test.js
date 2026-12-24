@@ -1077,3 +1077,41 @@ test('hedgehogs ignore the head and tail during every cave run, then hunt again 
   hunt(100)
   assert.equal(p.hedgehogBite,3)
 })
+
+test('three full turns in front of the long hive unlock flight in either direction',t=>{
+  t.after(()=>players.clear())
+  for(const sign of [-1,1]){
+    const p={node:0,id:0}
+    leave(p)
+    players.set(0,p)
+    p.body={ground:true,x:[190,290,670],forward:[0,0,-1],n:[0,-1,0]}
+    const look=(i,pitch=0)=>command(p,'look:'+Math.atan2(Math.sin(i*Math.PI/4),Math.cos(i*Math.PI/4)).toFixed(4)+','+pitch)
+    for(let i=0;i<=24;i++)look(sign*i)
+    assert.ok(!p.bee)
+    p.body.x=[190,290,815]
+    for(let i=1;i<=8;i++)look(sign*i)
+    p.body.x=[190,290,920]
+    tick()
+    assert.equal(p.spin,undefined)
+    p.body.x=[190,290,815]
+    for(let i=1;i<=16;i++)look(sign*i)
+    for(let i=15;i>=0;i--)look(sign*i)
+    assert.ok(!p.bee)
+    for(let i=1;i<24;i++)look(sign*i)
+    assert.ok(!p.bee)
+    look(sign*24)
+    assert.equal(p.bee,true)
+    const height=p.body.x[1]
+    look(0,-.7)
+    command(p,'m1000,0')
+    tick()
+    assert.ok(p.body.x[1]<height&&p.body.x[2]<815)
+    look(0,.7)
+    tick()
+    assert.ok(Math.abs(p.body.x[1]-height)<.001)
+    command(p,'landBee')
+    assert.ok(!p.bee)
+    assert.equal(p.body.x[1],290)
+    assert.equal(p.length,3)
+  }
+})

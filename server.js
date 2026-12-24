@@ -53,6 +53,8 @@ function appleAt(p,node){
 }
 const swings=new WeakMap()
 function leave(p,fall=false){
+  delete p.bee
+  delete p.spin
   swings.delete(p)
   delete p.exposed
   delete p.trailing
@@ -600,18 +602,55 @@ function caveCommand(p,action){
   }
   if(tile==='E')caveRuns.delete(p)
 }
+const {atHive,hiveBase}=require('./world')
+function turnAtHive(p,yaw){
+  if(!atHive(p)||!p.look){delete p.spin;return}
+  const delta=yaw-p.look[0]
+  // Unwrap the camera heading across ±π. Reversing unwinds the turn.
+  p.spin=(p.spin||0)+Math.atan2(Math.sin(delta),Math.cos(delta))
+  if(Math.abs(p.spin)<6*Math.PI-.0002)return
+  delete p.spin
+  p.bee=true
+  p.walk=0
+  p.body.x=[p.body.x[0],210,p.body.x[2]]
+}
+function beeStep(p){
+  if(!(p.walk>Date.now()))return
+  const [f,r]=p.drive,[a,,b]=p.body.forward
+  const [yaw,pitch]=p.look||[0,0]
+  const [x,y,z]=p.body.x
+  const forward=f*Math.cos(yaw)+r*Math.sin(yaw)
+  const rise=forward*Math.sin(pitch)
+  const shorten=forward*(1-Math.cos(pitch))
+  const u=f-shorten*Math.cos(yaw),v=r-shorten*Math.sin(yaw)
+  const dx=x-270+22*(a*u-b*v),dz=z-425+22*(b*u+a*v)
+  const scale=Math.min(1,1050/Math.hypot(dx,dz))
+  p.body.x=[270+dx*scale,Math.max(-480,Math.min(270,y+22*rise)),425+dz*scale]
+}
+function landBee(p){
+  const [x,,z]=p.body.x
+  if(riverAt(x,z)||grove.some(([a,,b])=>Math.hypot(x-a,z-b)<60)||
+    [hiveBase,noticeBoard,chessBoard,rallyIsland].some(([a,,b])=>Math.abs(x-a)<65&&Math.abs(z-b)<45))return
+  delete p.bee
+  delete p.tailSpace
+  p.body.x=[x,290,z]
+  p.walk=0
+  p.safeUntil=Date.now()+1500
+}
 function command(p,s){
   if(s.startsWith('cave:')){caveCommand(p,s.slice(5));return}
   if(s.startsWith('table:'))return tableFeed.update(p,s.slice(6))
   if(s==='race:leave')tableFeed.update(p,'')
   if(s.startsWith('race:'))return rally.command(p,s.slice(5))
   if(s.startsWith('chess:'))return chess.command(p,s.slice(6))
-  if(s==='look:off'){delete p.look;return}
+  if(s==='look:off'){delete p.look;delete p.spin;return}
   if(s.startsWith('look:')){
     const angles=s.slice(5).split(',').map(Number)
     if(angles.length===2&&angles.every(Number.isFinite)&&
-       Math.abs(angles[0])<=Math.PI+.001&&Math.abs(angles[1])<=Math.PI/2+.001)
+       Math.abs(angles[0])<=Math.PI+.001&&Math.abs(angles[1])<=Math.PI/2+.001){
+      turnAtHive(p,angles[0])
       p.look=angles
+    }
     return
   }
   if(s.startsWith('name:')){
@@ -621,6 +660,10 @@ function command(p,s){
   }
   if(inFlight(p.body?.peel??p.apple))return
   if(p.flight||p.falling&&p.body?.ground)return
+  if(p.bee){
+    if(s==='landBee')return landBee(p)
+    if(s!=='stop'&&s!=='resume'&&!/^m-?\d{1,4},-?\d{1,4}$/.test(s))return
+  }
   if(s==='dive'){
     if(!p.body?.ground||p.body.bridge||p.apple>=0)return
     const water=riverAt(p.body.x[0],p.body.x[2])
@@ -932,7 +975,7 @@ function hunt(now,tracks){
       if(atCaveDoor(p))return false
       caveRuns.delete(p)
     }
-    return (p.exposed||p.body?.ground&&!p.flight&&!p.falling)&&!(p.safeUntil>now)
+    return !p.bee&&(p.exposed||p.body?.ground&&!p.flight&&!p.falling)&&!(p.safeUntil>now)
   })
   for(const [i,h] of hedgehogs.entries()){
     keepOnBank(h)
@@ -1040,6 +1083,7 @@ function tick(){
   growApples(Date.now())
   for(const p of players.values()){
     if(inFlight(p.body?.peel??p.apple))continue
+    if(p.bee){beeStep(p);continue}
     if(p.flight){fly(p);continue}
     if(p.falling){drop(p);continue}
     if(p.body&&p.apple<0){
@@ -1091,7 +1135,10 @@ function tick(){
       if(!p.path.length){p.walk=0;enter(p)}
     }
   }
-  for(const p of players.values())traceTail(p)
+  for(const p of players.values()){
+    if(p.spin&&!atHive(p))delete p.spin
+    traceTail(p)
+  }
   const now=Date.now()
   for(const p of players.values())if(p.apple>=0&&!inFlight(p.apple)){
     settle(p)

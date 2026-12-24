@@ -436,6 +436,12 @@ function connect(){
       el('mode').textContent='LEND'
       el('hint').textContent='Uss haarab kinni oksast, tüvest või õunast'
     }else if(me.falling)el('mode').textContent='KUKUD'
+    if(me.bee){
+      el('mode').textContent='MESILANE'
+      el('release').hidden=false
+      el('release').textContent=(touchUI?'':'Tühik · ')+'Maandu'
+      el('hint').textContent='Vaata üles või alla ja liigu edasi · Maandu vabal murul'
+    }else if(fpv&&World.atHive(me))el('hint').textContent='Keeruta end kolm korda ühes suunas, et saada mesilaseks'
   }
   ws.onclose=e=>{
     window.rallyUI?.close()
@@ -471,6 +477,7 @@ el('skin').onclick=()=>{
 }
 el('release').onclick=releaseSwing
 function releaseSwing(){
+  if(me?.bee){stopWalking();send('landBee');return}
   if(!me?.hanging)return
   stopWalking()
   send('release')
@@ -482,7 +489,7 @@ function inRiver(){
 }
 function belowIce(){return weather.winter&&me.body?.iceSwim&&!inChannel()?.open}
 function inChannel(){
-  return me?.body?.ground&&!me.body.bridge&&!me.flight&&!me.falling&&me.apple<0&&World.riverAt(me.body.x[0],me.body.x[2])
+  return !me?.bee&&me?.body?.ground&&!me.body.bridge&&!me.flight&&!me.falling&&me.apple<0&&World.riverAt(me.body.x[0],me.body.x[2])
 }
 el('dive').onclick=()=>{if(inRiver())send('dive')}
 el('eat').onclick=()=>{
@@ -497,7 +504,7 @@ window.addEventListener('keydown',e=>{
   if(e.code==='Escape'&&window.chessTable?.playing){window.chessTable.close();return}
   if(e.code==='KeyF'&&!e.repeat&&World.nearChess(me)){window.chessTable?.enter();return}
   if(editing){if(e.key==='Escape')closePaper();return}
-  if(e.code==='Space'&&me?.hanging){
+  if(e.code==='Space'&&(me?.bee||me?.hanging)){
     e.preventDefault()
     if(!e.repeat)releaseSwing()
     return
@@ -621,6 +628,7 @@ function worm(x,y,r,c,hasCrown,ruby,sapphire,emerald,diamond){
 // limbs fans out at a different angle around the trunk.
 const {joints,radii}=World
 const mix3=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t)
+const delta3=(a,b)=>a.map((v,i)=>v-b[i])
 const add3=(a,b)=>a.map((v,i)=>v+b[i])
 const cross3=([a,b,c],[d,e,f])=>[b*f-c*e,c*d-a*f,a*e-b*d]
 const norm3=v=>v.map(n=>n/Math.hypot(...v))
@@ -647,7 +655,7 @@ const flowerBeds=[]
 const hives=[[0,6],[2,4]].map(([tree,node])=>({
   tree,anchor:mix3(joints[node],joints[node+1],.32)
 }))
-const longHive={tree:1,anchor:[190,230,-120]}
+const longHive={tree:1,anchor:delta3(add3(World.hiveBase,[0,-60,0]),grove[1])}
 hives.push(longHive)
 function hiveDoor(hive,origin){
   return add3(hiveTop(hive,origin),hive===longHive?[0,40,28]:[0,33,22])
@@ -760,9 +768,11 @@ function drawBee(flowers,time,phase,surface,door,visible){
   const [x,y,z]=hiveFlight(flowers,time,phase,door)
   if(!visible([x,y,z],7))return
   const ahead=hiveFlight(flowers,time+.04,phase,door)
-  const yaw=Math.atan2(ahead[2]-z,ahead[0]-x)
+  beeModel([x,y,z],Math.atan2(ahead[2]-z,ahead[0]-x),time,phase,surface)
+}
+function beeModel([x,y,z],yaw,time,phase,surface,size=1){
   const c=Math.cos(yaw),s=Math.sin(yaw)
-  const point=(u,h,v)=>[x+c*u-s*v,y+h,z+s*u+c*v]
+  const point=(u,h,v)=>[x+size*(c*u-s*v),y+size*h,z+size*(s*u+c*v)]
   const dark='#342520',gold='#ffbf19'
   const ring=(u,r)=>Array.from({length:6},(_,i)=>point(u,r*Math.sin(i*Math.PI/3),r*Math.cos(i*Math.PI/3)))
   let prev=ring(-3.8,.15)
@@ -1533,7 +1543,6 @@ function draw(){
 
 let fpv=false,lookYaw=0,lookPitch=0,held=null,lastMove=0
 const dot3=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2]
-const delta3=(a,b)=>a.map((v,i)=>v-b[i])
 function exits(){
   if(me.apple>=0)return dirs.map((v,i)=>{
     const k=key(...add3(me.pos,v))
@@ -1859,6 +1868,15 @@ function drawFPV(){
         origin,surface,(p,r)=>visible(p,r))
       continue
     }
+    if(tree&&player.bee){
+      const center=delta3(player.body.x,origin)
+      if(player.id!==id&&visible(center,18)){
+        const [dx,,dz]=surfaceAxes(player.body,player.look?.[0]||0,0,null)[2]
+        beeModel(center,Math.atan2(dz,dx),frameTime/1000,player.id,surface,3)
+        if(camera(center)[2]>near)tags.push({player,v:camera(center),radius:15})
+      }
+      continue
+    }
     if(tree&&player.exposed){
       drawGroundTail(player,origin,surface,(p,r)=>visible(p,r)&&camera(p)[2]<950)
       continue
@@ -1992,7 +2010,24 @@ function drawFPV(){
   stroke('#62ffce');strokeWeight(2);circle(0,0,16);point(0,0)
   noStroke();fill('#091326df');rect(-124,height*.4-17,248,34,10)
   if(me.body?.ground&&!window.chessTable?.playing)orchardMap(axes)
-  fill('#ffffff');text(skin!==undefined?(targetBlock?(touchUI?'Hammusta':'Tühik · hammusta'):'Sihi õuna · R'):me.flight?'Lend':state.hedgehogs?.some(h=>h.target===id)?'Siil jälitab sind!':me.falling?'Kukud…':me.hanging?swingGuide():tree?(me.body.ground?(me.body.bridge?'Sild':onIce()?'Jääl':belowIce()?'Jääauk on idas':inRiver()?(me.body.diving?'↑ Pinnale':'↓ Sukeldu'):World.nearRally(me)?'Õunaralli · F':World.nearChess(me)?window.chessTable.hint():boardFace&&canWrite(boardFace.side)?'Klõpsa tahvlil':'Maapind'):me.body.limb<=3?'Tüvi':'Oks'):'↑  '+focus.label,0,height*.4)
+  if(me.bee){
+    // Translucent wing tips at the edges of the first-person view.
+    ctx.save()
+    ctx.fillStyle='rgba(202,239,255,.52)'
+    ctx.strokeStyle='rgba(240,253,255,.8)'
+    ctx.lineWidth=2
+    for(const side of [-1,1]){
+      ctx.beginPath()
+      ctx.ellipse(side*width*.48,height*.29,width*.105,height*.038,
+        side*(.7+.25*Math.sin(frameTime*.047)),0,2*Math.PI)
+      ctx.fill()
+      ctx.stroke()
+    }
+    ctx.restore()
+  }
+  const beeHint=me.bee?'Mesilane · kõrgus '+Math.round(290-me.body.x[1]):
+    World.atHive(me)?'Keeruta · '+Math.floor(Math.abs(me.spin||0)*180/Math.PI)+'° / 1080°':null
+  fill('#ffffff');text(beeHint||(skin!==undefined?(targetBlock?(touchUI?'Hammusta':'Tühik · hammusta'):'Sihi õuna · R'):me.flight?'Lend':state.hedgehogs?.some(h=>h.target===id)?'Siil jälitab sind!':me.falling?'Kukud…':me.hanging?swingGuide():tree?(me.body.ground?(me.body.bridge?'Sild':onIce()?'Jääl':belowIce()?'Jääauk on idas':inRiver()?(me.body.diving?'↑ Pinnale':'↓ Sukeldu'):World.nearRally(me)?'Õunaralli · F':World.nearChess(me)?window.chessTable.hint():boardFace&&canWrite(boardFace.side)?'Klõpsa tahvlil':'Maapind'):me.body.limb<=3?'Tüvi':'Oks'):'↑  '+focus.label),0,height*.4)
 }
 
 // Local coordinates: snout along +X, height above the grass along +Y.
