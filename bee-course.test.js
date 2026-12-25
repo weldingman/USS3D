@@ -181,3 +181,16 @@ test('legacy ghost frames recover gate times in order',()=>{
     [i*100+50+side*25,...point.map((v,k)=>v+side*normal[k])]))
   assert.deepEqual(course.recoverSplits(frames),course.gates.map((_,i)=>i*100+75))
 })
+
+test('ghost trail follows turns, fades after finish and never bridges laps',()=>{
+  const flight={time:1800,frames:[[0,0,0,0],[900,90,0,0],[1800,90,90,0]]}
+  const run={start:5000}
+  const path=course.trail(flight,6350,run)
+  assert.deepEqual(path[0].point,[90,45,0])
+  assert.deepEqual(path[5].point,[90,0,0])
+  assert.deepEqual(path.at(-1).point,[0,0,0])
+  assert.ok(path.every((p,i)=>!i||p.strength<path[i-1].strength))
+  assert.ok(course.trail(flight,7100,run)[0].strength<1)
+  assert.deepEqual(course.trail(flight,8420,run),[])
+  assert.deepEqual(course.trail(flight,1800),[{point:[0,0,0],strength:1}])
+})

@@ -1304,7 +1304,7 @@ function orchard(){
     (center,player)=>{
       const [x,y]=project(center)
       if(Math.abs(x)*unit<width/2&&Math.abs(y)*unit<height/2)beeTags.push({player,x,y})
-    })
+    },[-Math.sin(treeYaw)*Math.cos(treePitch),Math.sin(treePitch),Math.cos(treeYaw)*Math.cos(treePitch)])
   for(const player of state.players){
     if(!player.bee)continue
     const center=delta3(player.body.x,grove[me.tree])
@@ -2100,10 +2100,33 @@ function ghostLabel(flight,i,now){
   const diff=lead===0?'võrdselt':(Math.abs(lead)/1000).toFixed(2).replace('.',',')+' s '+(lead>0?'ees':'taga')
   return name+' · R'+gate+' · '+diff
 }
-function drawGhosts(origin,visible,surface,now,tag){
+function drawGhostTrail(flight,color,origin,visible,surface,now,view){
+  const path=BeeCourse.trail(flight,now,me.course)
+  let previous,side
+  for(let j=0;j<path.length;j++){
+    const {point,strength}=path[j]
+    const center=delta3(point,origin)
+    const tangent=delta3(path[Math.max(0,j-1)].point,path[Math.min(path.length-1,j+1)].point)
+    const normal=cross3(view,tangent)
+    if(Math.hypot(...normal)>.001){
+      const sign=side&&dot3(normal,side)<0?-1:1
+      side=norm3(normal).map(v=>v*sign)
+    }
+    if(!side)continue
+    const offset=side.map(v=>v*2.2*strength)
+    const edge=[add3(center,offset),delta3(center,offset)]
+    if(previous&&visible(center,36)){
+      const alpha=Math.round(92*strength**1.5).toString(16).padStart(2,'0')
+      surface([...previous,edge[1],edge[0]],color+alpha)
+    }
+    previous=edge
+  }
+}
+function drawGhosts(origin,visible,surface,now,tag,view){
   if(!me.course&&state.players.some(p=>p.course))return
   const ghosts=me.course?raceGhosts:flights
   ghosts.forEach((flight,i)=>{
+    drawGhostTrail(flight,medals[i],origin,visible,surface,now,view)
     const pose=BeeCourse.pose(flight,now,me.course)
     if(!pose)return
     const {point,yaw,tilt}=pose
@@ -2420,7 +2443,7 @@ function drawFPV(){
     drawGhosts(origin,visible,surface,state.now+frameTime-state.received,(center,player)=>{
       const v=camera(center)
       if(v[2]>near&&v[2]<950)tags.push({player,v,radius:24})
-    })
+    },axes[2])
     if(me.bee)drawCourse(surface,visible)
     const boardCenter=camera(delta3(World.noticeBoard,origin).map((v,i)=>i===1?v-59:v))
     watchBoard(frameTime,!editing&&eye[2]>World.noticeBoard[2]+6&&boardCenter[2]>near&&

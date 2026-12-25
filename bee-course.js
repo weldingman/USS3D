@@ -149,6 +149,17 @@ const BeeCourse=((world,rally)=>{
     return {point:a.slice(1).map((v,i)=>v+(b[i+1]-v)*f),
       yaw:Math.atan2(z,x),tilt:Math.atan2(y,Math.hypot(x,z))}
   }
-  return {recoverSplits,gap,rank,pose,start,hiveNode,hiveTree,gates,lapStart,lapEnd,rallyLine,near,crossed,command,advance}
+  function trail(flight,now,run){
+    const elapsed=run?now-run.start:now%flight.time
+    const life=1620,points=[]
+    // Sample only this lap. After the finish the remaining ribbon fades in place.
+    for(let t=Math.min(elapsed,flight.time);t>=0&&elapsed-t<life;t=Math.max(0,t-90)){
+      const point=t===flight.time?flight.frames.at(-1).slice(1):pose(flight,t).point
+      points.push({point,strength:1-(elapsed-t)/life})
+      if(!t)break
+    }
+    return points
+  }
+  return {trail,recoverSplits,gap,rank,pose,start,hiveNode,hiveTree,gates,lapStart,lapEnd,rallyLine,near,crossed,command,advance}
 })(typeof module!=='undefined'?require('./world'):World,typeof module!=='undefined'?require('./rally'):Rally)
 if(typeof module!=='undefined')module.exports=BeeCourse
