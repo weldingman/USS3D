@@ -92,7 +92,7 @@ const BeeCourse=((world,rally)=>{
     delete p.airVelocity
     delete p.bloom
     delete p.courseResult
-    p.course={index:0,start:now,frames:[[0,...p.body.x]]}
+    p.course={index:0,start:now,splits:[],frames:[[0,...p.body.x]]}
   }
   function advance(p,from,now){
     const run=p.course
@@ -105,12 +105,31 @@ const BeeCourse=((world,rally)=>{
       }
     }
     if(!run||!crossed(gates[run.index],from,p.body.x))return
-    if(++run.index<gates.length)return
     const time=now-run.start
+    if(run.splits)run.splits[run.index]=time
+    if(++run.index<gates.length)return
     p.courseBest=Math.min(p.courseBest??Infinity,time)
     p.courseResult={time,until:now+10000}
     delete p.course
-    if(run.frames?.length>1)BeeCourse.onFinish?.({name:p.name||'Uss '+(p.id+1),time,frames:run.frames})
+    if(run.frames?.length>1)BeeCourse.onFinish?.({name:p.name||'Uss '+(p.id+1),time,splits:run.splits,frames:run.frames})
+  }
+  // Older recordings only contain coordinates. Recover crossings in gate order.
+  function recoverSplits(frames){
+    const splits=[]
+    for(let i=1;i<frames.length&&splits.length<gates.length;i++){
+      if(crossed(gates[splits.length],frames[i-1].slice(1),frames[i].slice(1)))splits.push(frames[i][0])
+    }
+    return splits
+  }
+  function gap(flight,run,now){
+    if(!run?.splits)return null
+    const elapsed=now-run.start
+    for(let i=Math.min(run.index,flight.splits.length)-1;i>=0;i--){
+      const ghost=flight.splits[i],pilot=run.splits[i]
+      if(Number.isFinite(ghost)&&Number.isFinite(pilot)&&ghost<=elapsed&&pilot<=elapsed)
+        return {gate:i+1,lead:pilot-ghost}
+    }
+    return null
   }
   function rank(rows,flight){
     return [...rows,flight].sort((a,b)=>a.time-b.time).slice(0,3)
@@ -130,6 +149,6 @@ const BeeCourse=((world,rally)=>{
     return {point:a.slice(1).map((v,i)=>v+(b[i+1]-v)*f),
       yaw:Math.atan2(z,x),tilt:Math.atan2(y,Math.hypot(x,z))}
   }
-  return {rank,pose,start,hiveNode,hiveTree,gates,lapStart,lapEnd,rallyLine,near,crossed,command,advance}
+  return {recoverSplits,gap,rank,pose,start,hiveNode,hiveTree,gates,lapStart,lapEnd,rallyLine,near,crossed,command,advance}
 })(typeof module!=='undefined'?require('./world'):World,typeof module!=='undefined'?require('./rally'):Rally)
 if(typeof module!=='undefined')module.exports=BeeCourse

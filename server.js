@@ -1288,7 +1288,7 @@ function tick(){
   const snapshots=[...players.values()].map(player=>{
     const {tailSpace,tailHead,links,...p}=player
     // A bee has no visible worm tail. Avoid shipping every hidden link each tick.
-    if(p.course)p.course={index:p.course.index,start:p.course.start}
+    if(p.course)p.course={index:p.course.index,start:p.course.start,splits:p.course.splits}
     if(p.bee)return {...p,resuming:resuming.has(player),trail:[],links:[]}
     if(p.hanging)p.launchVelocity=swings.get(player)?.velocity||[0,0,0]
     return {...p,trail:links.slice(0,5),links:links.map(v=>v.map(x=>Math.round(x*100)/100))}

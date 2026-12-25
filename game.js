@@ -388,6 +388,7 @@ function connect(){
     const data=JSON.parse(e.data)
     if(data.flights){
       flights=data.flights
+      for(const flight of flights)flight.splits??=BeeCourse.recoverSplits(flight.frames)
       if(!('id' in data))return
     }
     if(data.boardInk){
@@ -1297,9 +1298,13 @@ function orchard(){
   const ctx=drawingContext,queue=[]
   const project=([x,y,z])=>rotatePoint(x,y,z,treeYaw,treePitch,1)
   const screen=joints.map(p=>project(sway(p)))
-  drawGhosts(grove[me.tree],p=>Math.hypot(...p)<565,
-    (poly,paint)=>face(poly.map(project),paint),state.now+performance.now()-state.received)
   const beeTags=[]
+  drawGhosts(grove[me.tree],p=>Math.hypot(...p)<565,
+    (poly,paint)=>face(poly.map(project),paint),state.now+performance.now()-state.received,
+    (center,player)=>{
+      const [x,y]=project(center)
+      if(Math.abs(x)*unit<width/2&&Math.abs(y)*unit<height/2)beeTags.push({player,x,y})
+    })
   for(const player of state.players){
     if(!player.bee)continue
     const center=delta3(player.body.x,grove[me.tree])
@@ -2087,7 +2092,15 @@ function bankBeeCamera(axes,now){
   return [mixDir(right,down,-beeBank),mixDir(down,right,beeBank),forward]
 }
 const medals=['#ffda67','#c7e6ff','#ffa578']
-function drawGhosts(origin,visible,surface,now){
+function ghostLabel(flight,i,now){
+  const name=(i+1)+'. '+flight.name
+  const gap=BeeCourse.gap(flight,me.course,now)
+  if(!gap)return name
+  const {gate,lead}=gap
+  const diff=lead===0?'võrdselt':(Math.abs(lead)/1000).toFixed(2).replace('.',',')+' s '+(lead>0?'ees':'taga')
+  return name+' · R'+gate+' · '+diff
+}
+function drawGhosts(origin,visible,surface,now,tag){
   if(!me.course&&state.players.some(p=>p.course))return
   const ghosts=me.course?raceGhosts:flights
   ghosts.forEach((flight,i)=>{
@@ -2096,6 +2109,7 @@ function drawGhosts(origin,visible,surface,now){
     const {point,yaw,tilt}=pose
     const center=delta3(point,origin)
     if(!visible(center,26))return
+    tag(center,{ghostLabel:ghostLabel(flight,i,now),tint:medals[i]})
     beeModel(center,yaw,now/1000,i,(poly,color)=>{
       const tint=color==='#ffbf19'?medals[i]:color==='#342520'?'#415777':color
       surface(poly,tint+'80')
@@ -2187,6 +2201,20 @@ function drawCourseGuide(ctx,camera,screen,lens,frameTime){
     panel('Finiš!  '+courseTime(result.time)+'   ·   Rekord '+courseTime(me.courseBest),-height*.28)
     ctx.restore()
     return
+  }
+  // Keep the gaps readable when ghosts are behind the camera or have finished.
+  if(raceGhosts.length){
+    const x=12-width/2,y=-height/2+Math.min(110,height*.22),w=Math.min(242,width*.61)
+    ctx.textAlign='left'
+    ctx.font='bold 12px Arial'
+    ctx.fillStyle='#101e32e0'
+    ctx.fillRect(x,y,w,raceGhosts.length*20+6)
+    raceGhosts.forEach((flight,i)=>{
+      ctx.fillStyle=medals[i]
+      ctx.fillText(ghostLabel(flight,i,now),x+7,y+13+i*20,w-14)
+    })
+    ctx.textAlign='center'
+    ctx.font='bold 14px Arial'
   }
   const gate=gates[run.index]
   const distance=Math.round(Math.hypot(...delta3(gate.point,me.body.x)))
@@ -2389,7 +2417,10 @@ function drawFPV(){
     }
     drawHives(origin,visible,surface)
     drawFlowers(origin,eye,visible,surface,(state.now+frameTime-state.received)/1000)
-    drawGhosts(origin,visible,surface,state.now+frameTime-state.received)
+    drawGhosts(origin,visible,surface,state.now+frameTime-state.received,(center,player)=>{
+      const v=camera(center)
+      if(v[2]>near&&v[2]<950)tags.push({player,v,radius:24})
+    })
     if(me.bee)drawCourse(surface,visible)
     const boardCenter=camera(delta3(World.noticeBoard,origin).map((v,i)=>i===1?v-59:v))
     watchBoard(frameTime,!editing&&eye[2]>World.noticeBoard[2]+6&&boardCenter[2]>near&&
@@ -3500,7 +3531,7 @@ function nameTag(p,x,y){
   const zoom=drawingContext.getTransform().a||1
   const size=13/zoom
   textSize(size);textStyle(BOLD);textAlign(CENTER,CENTER)
-  const name=p.bee?'🐝 '+playerName(p):playerName(p)+' · '+tailLength(p),w=textWidth(name)+size*1.35,h=size*1.65
+  const name=p.ghostLabel||(p.bee?'🐝 '+playerName(p):playerName(p)+' · '+tailLength(p)),w=textWidth(name)+size*1.35,h=size*1.65
   const limit=height/(2*zoom)-h/2
   y=constrain(y,-limit,limit)
   x=constrain(x,(w-width/zoom)/2,(width/zoom-w)/2)
@@ -3510,7 +3541,7 @@ function nameTag(p,x,y){
   }
   labels.push({x,y,w})
   noStroke();fill('#071324e8');rect(x-w/2,y-h/2,w,h,size*.52)
-  fill(colors[p.id]);text(name,x,y)
+  fill(p.tint||colors[p.id]);text(name,x,y)
   pop()
 }
 function playerPosition(p){

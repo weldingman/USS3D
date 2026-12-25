@@ -74,6 +74,8 @@ test('normal movement commands complete every gate with empty and full cargo',t=
     assert.equal(completed,course.gates.length)
     assert.equal(p.courseResult.time,now-start)
     assert.equal(flight.time,now-start)
+    assert.equal(flight.splits.length,course.gates.length)
+    assert.equal(flight.splits.at(-1),flight.time)
     assert.equal(flight.frames.at(-1)[0],flight.time)
     assert.deepEqual(flight.frames[0],[0,...course.start])
     assert.equal(p.courseBest,p.courseResult.time)
@@ -162,4 +164,20 @@ test('timed ghosts start with each pilot and only loop on an idle course',()=>{
   assert.equal(course.pose(flight,1700,run),null)
   assert.deepEqual(course.pose(flight,1700,{start:1600}).point,[10,0,0])
   assert.deepEqual(course.pose(flight,1700).point,[10,0,0])
+})
+
+test('ghost lead uses only the last gate crossed by both pilots',()=>{
+  const flight={splits:[900,2300,3000]}
+  const run={start:10000,index:2,splits:[1100,2000]}
+  assert.equal(course.gap(flight,run,10900),null)
+  assert.deepEqual(course.gap(flight,run,12000),{gate:1,lead:200})
+  assert.deepEqual(course.gap(flight,run,12300),{gate:2,lead:-300})
+  assert.deepEqual(course.gap(flight,run,13100),{gate:2,lead:-300})
+  assert.equal(course.gap(flight,null,13100),null)
+})
+
+test('legacy ghost frames recover gate times in order',()=>{
+  const frames=course.gates.flatMap(({point,normal},i)=>[-1,1].map(side=>
+    [i*100+50+side*25,...point.map((v,k)=>v+side*normal[k])]))
+  assert.deepEqual(course.recoverSplits(frames),course.gates.map((_,i)=>i*100+75))
 })
