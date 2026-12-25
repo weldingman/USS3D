@@ -115,7 +115,9 @@ const BeeCourse=((world,rally)=>{
   function rank(rows,flight){
     return [...rows,flight].sort((a,b)=>a.time-b.time).slice(0,3)
   }
-  function pose({frames,time},elapsed){
+  function pose({frames,time},now,run){
+    const elapsed=run?Math.max(0,now-run.start):now
+    if(run&&elapsed>=time)return null
     const t=elapsed%time
     let lo=0,hi=frames.length-1
     while(hi-lo>1){

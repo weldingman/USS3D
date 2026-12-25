@@ -152,3 +152,14 @@ test('three fastest flights survive and replay at their recorded pace',()=>{
   assert.deepEqual(course.pose(rows[0],250).point,[10,15,0])
   assert.deepEqual(course.pose(rows[0],450).point,[5,0,0])
 })
+
+test('timed ghosts start with each pilot and only loop on an idle course',()=>{
+  const flight={time:400,frames:[[0,0,0,0],[400,40,0,0]]}
+  const run={start:1250}
+  assert.deepEqual(course.pose(flight,1250,run).point,[0,0,0])
+  assert.deepEqual(course.pose(flight,1450,run).point,[20,0,0])
+  assert.equal(course.pose(flight,1650,run),null)
+  assert.equal(course.pose(flight,1700,run),null)
+  assert.deepEqual(course.pose(flight,1700,{start:1600}).point,[10,0,0])
+  assert.deepEqual(course.pose(flight,1700).point,[10,0,0])
+})

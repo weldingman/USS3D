@@ -381,7 +381,7 @@ function resumeFlight(stamp){
   const skip=flightGap?Math.max(0,Math.round((stamp-flightGap.stamp)/BeeFlight.tickMs)):0
   send('resumeFlight:'+JSON.stringify(flightGap?.samples.slice(skip)||[]))
 }
-let flights=[]
+let flights=[],raceGhosts=[]
 function connect(){
   ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host)
   ws.onmessage=e=>{
@@ -444,7 +444,10 @@ function connect(){
     for(const player of state.players)if(player.exposed)joinGroundTail(player)
     const lastFlower=me?.flower
     const cargo=me?.nectar
+    const previousStart=me?.course?.start
     me=state.players.find(p=>p.id===id)
+    // Keep the same opponents even if another pilot sets a record mid-flight.
+    if(me?.course?.start!==previousStart)raceGhosts=me?.course?flights:[]
     syncFlower()
     syncComb()
     if(lastFlower&&!me.flower&&me.bee){
@@ -2085,9 +2088,12 @@ function bankBeeCamera(axes,now){
 }
 const medals=['#ffda67','#c7e6ff','#ffa578']
 function drawGhosts(origin,visible,surface,now){
-  if(state.players.some(p=>p.course))return
-  flights.forEach((flight,i)=>{
-    const {point,yaw,tilt}=BeeCourse.pose(flight,now)
+  if(!me.course&&state.players.some(p=>p.course))return
+  const ghosts=me.course?raceGhosts:flights
+  ghosts.forEach((flight,i)=>{
+    const pose=BeeCourse.pose(flight,now,me.course)
+    if(!pose)return
+    const {point,yaw,tilt}=pose
     const center=delta3(point,origin)
     if(!visible(center,26))return
     beeModel(center,yaw,now/1000,i,(poly,color)=>{
